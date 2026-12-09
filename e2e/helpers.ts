@@ -5,6 +5,13 @@ import { join } from "node:path";
 import { observeShowcaseRuntimeFailures, startShowcaseEntryDiagnostics } from "./showcaseEntryDiagnostics";
 import { activateByInput } from "./inputActivation";
 
+export async function revealCreateSetting(page: Page, control: Locator) {
+    const tab = page.getByRole("tab", { name: /^설정/ });
+    await expect(control.or(tab).filter({ visible: true }).first()).toBeVisible();
+    if (!await control.isVisible()) await tab.click();
+    await expect(control).toBeVisible();
+}
+
 export async function activateControl(control: Locator, hasTouch = false) {
     // Callers pass the effective fixture so per-test desktop overrides win.
     // Existing desktop callers retain their original mouse input. One action.

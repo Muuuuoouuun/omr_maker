@@ -4,7 +4,7 @@ import { registerCanonicalRemoteFixture } from "./fixtures/canonical-remote-fixt
 import { mintTeacherToken } from "../src/lib/teacherAuth";
 import { MOCKUP_TEACHER_IDENTITY } from "../src/lib/mockupAccount";
 import { createSignedTeacherSessionCookie, TEACHER_SERVER_SESSION_COOKIE } from "../src/lib/teacherServerSession";
-import { loginAsShowcaseTeacher } from "./helpers";
+import { loginAsShowcaseTeacher, revealCreateSetting } from "./helpers";
 import {
     createTeacherSession,
     LEGACY_TEACHER_TOKEN_KEY,
@@ -555,14 +555,7 @@ test.describe("Create page label memory", () => {
 
     const revealAnswerImportTrigger = async (page: Page) => {
         const trigger = page.getByRole("button", { name: "정답 인식 마법사 열기" });
-        const settingsTab = page.getByRole("tab", { name: /^설정/ });
-        // Do not mistake an editor that is still mounting for a collapsed
-        // mobile settings pane (desktop has no settings tab to click).
-        await expect(trigger.or(settingsTab).filter({ visible: true }).first()).toBeVisible();
-        if (!await trigger.isVisible()) {
-            await settingsTab.click();
-        }
-        await expect(trigger).toBeVisible();
+        await revealCreateSetting(page, trigger);
         return trigger;
     };
 
@@ -701,9 +694,7 @@ test.describe("Create page label memory", () => {
 
     test("dialog focus wraps and returns to the create settings trigger", async ({ page }) => {
         await page.goto("/create");
-        if (!await page.getByLabel("빠른 정답 입력").isVisible()) {
-            await page.getByRole("tab", { name: /^설정/ }).click();
-        }
+        await revealCreateSetting(page, page.getByLabel("빠른 정답 입력"));
         await page.getByLabel("빠른 정답 입력").fill("5");
 
         const trigger = page.getByRole("button", { name: "4지선다", exact: true });
@@ -730,9 +721,7 @@ test.describe("Create page label memory", () => {
         await page.goto("/create");
 
         const labelCard = page.locator(".create-label-batch-card");
-        if (!(await labelCard.isVisible().catch(() => false))) {
-            await page.getByRole("tab", { name: /^설정/ }).click();
-        }
+        await revealCreateSetting(page, labelCard);
         await expect(labelCard.getByText("문항 라벨 일괄 적용")).toBeVisible();
         await expect(labelCard.getByText(/Demo fixture-teacher-owner 최근/)).toBeVisible();
 
@@ -788,9 +777,7 @@ test.describe("Create page label memory", () => {
     test("clamps an over-limit question count to 50 with an inline notice", async ({ page }) => {
         await page.goto("/create");
         const input = page.getByLabel("문항 수 직접 입력");
-        if (!await input.isVisible()) {
-            await page.getByRole("tab", { name: /^설정/ }).click();
-        }
+        await revealCreateSetting(page, input);
         await input.fill("60");
         await input.press("Enter");
 
@@ -809,11 +796,7 @@ test.describe("Create page label memory", () => {
     test("quick answer input keeps blank positions and rejects an invalid input without shifting answers", async ({ page }) => {
         await page.goto("/create");
         const fastAnswer = page.getByLabel("빠른 정답 입력");
-        const settingsTab = page.getByRole("tab", { name: /^설정/ });
-        await expect(fastAnswer.or(settingsTab).filter({ visible: true }).first()).toBeVisible();
-        if (!await fastAnswer.isVisible()) {
-            await settingsTab.click();
-        }
+        await revealCreateSetting(page, fastAnswer);
         await expect(page.locator("#create-fast-answer-help")).toContainText("빈 문항은 0 또는 -");
 
         await fastAnswer.fill("1-3, 4");
@@ -911,13 +894,7 @@ test.describe("Create page label memory", () => {
         await page.goto("/create");
 
         const input = page.getByLabel("문항 수 직접 입력");
-        const settingsTab = page.getByRole("tab", { name: /^설정/ });
-        // Wait for the editor to mount before deciding the layout hides settings
-        // behind a tab; desktop has no settings tab to click.
-        await expect(input.or(settingsTab).filter({ visible: true }).first()).toBeVisible();
-        if (!await input.isVisible()) {
-            await settingsTab.click();
-        }
+        await revealCreateSetting(page, input);
         await input.fill("45");
         await input.press("Enter");
         await expect(input).toHaveValue("45");
@@ -964,9 +941,7 @@ test.describe("Create page label memory", () => {
         await page.goto("/create");
 
         const title = page.getByLabel("시험 제목");
-        if (!await title.isVisible()) {
-            await page.getByRole("tab", { name: /^설정/ }).click();
-        }
+        await revealCreateSetting(page, title);
         await title.fill("배포 명단 집계 회귀 시험");
         await page.getByLabel("빠른 정답 입력").fill("1".repeat(20));
 
