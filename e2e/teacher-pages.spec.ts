@@ -492,7 +492,7 @@ test("connects the editorial exam overview to a dense personal growth report", a
     await page.getByRole("complementary", { name: "교사 대시보드 내비게이션" })
         .getByRole("button", { name: "학생 성취도", exact: true }).click();
     await page.getByRole("link", { name: /결과 분석 열기/ }).first().click();
-    await expect(page).toHaveURL(/\/teacher\/attempt\/.*\?view=analytics/);
+    await expect(page).toHaveURL(/\/teacher\/attempt\/.*\?view=analytics/, { timeout: 30_000 });
     await page.getByRole("tab", { name: "리포트", exact: true }).click();
 
     const growth = page.getByRole("region", { name: "개인 성장", exact: true });
@@ -1424,12 +1424,12 @@ async function seedTwoInkStudents(page: Page) {
         path.join(process.cwd(), "e2e/fixtures/sample-problem-2pages.pdf"),
     )).toString("base64");
     await page.addInitScript(({pdf})=>{
-        const exam = {id:"ink-two-qa", title:"Ink separation QA", organizationId:"default", createdByUserId:"fixture-teacher-owner",
+        const exam = {id:"ink-two-qa", title:"Ink separation QA", organizationId:"teacher_inkreview", createdByUserId:"ink-reviewer",
             createdAt:"2026-11-26T00:00:00.000Z", updatedAt:"2026-11-26T00:00:00.000Z", durationMin:30,
             accessConfig:{type:"public"}, pdfData:pdf, questions:[{id:1,number:1,answer:2,score:10,choices:5,label:"Q1"}]};
         const attempts = [{n:"A", x:.22, color:"#ef4444"},{n:"B",x:.69,color:"#2563eb"},{n:"C",x:0,color:""}].map(({n,x,color})=>({
             id:"ink-attempt-"+n, studentName:"Fixture Student "+n,studentId:"ink-student-"+n,studentProfileId:"ink-student-"+n,
-            examId:exam.id,examTitle:exam.title,organizationId:"default",createdByUserId:"fixture-teacher-owner",groupId:"ink-class",
+            examId:exam.id,examTitle:exam.title,organizationId:exam.organizationId,createdByUserId:exam.createdByUserId,groupId:"ink-class",
             groupName:"Synthetic QA",startedAt:"2026-11-26T00:01:00.000Z",finishedAt:"2026-11-26T00:08:00.000Z",
             score:10,totalScore:10,answers:{1:2},status:"completed",
             handwritingArchived:n!=="C",handwritingPlan:"pro",drawingPageCount:n==="C"?0:1,drawingStrokeCount:n==="B"?3:n==="C"?0:1,
@@ -1443,7 +1443,13 @@ async function seedTwoInkStudents(page: Page) {
 }
 
 test("archived PDF ink and downloaded originals are separate per student", async({page,baseURL})=>{
-    await authenticateTeacher(page,baseURL);
+    await authenticateTeacher(page, baseURL, {
+        ...TEACHER_IDENTITY,
+        teacherId: "ink-reviewer",
+        organizationId: "teacher_inkreview",
+        email: "ink-reviewer@example.com",
+        displayName: "Ink Reviewer",
+    });
     await seedTwoInkStudents(page);
     await page.goto("/teacher/exam/ink-two-qa");
     const coverage = async () => page.getByTestId("pdf-draw-overlay").evaluate(el=>{

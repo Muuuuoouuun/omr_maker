@@ -199,7 +199,7 @@ export default defineConfig({
             // Playwright inherits the parent environment for the child process.
             // Keep unrelated credentials out of serialized reporter configuration.
             OMR_PLAN_DEV_SIMULATION: "1",
-            OMR_DEV_PLAN: "free",
+            OMR_DEV_PLAN: "",
             OMR_TEACHER_IDENTITY_MODE: "self_service",
             TEACHER_SESSION_SECRET: e2eTeacherSessionSecret,
             TEACHER_ACCOUNTS: JSON.stringify([{
@@ -210,6 +210,15 @@ export default defineConfig({
                 organizationId: "default",
                 organizationName: "E2E Workspace",
                 memberRole: "admin",
+                plan: "free",
+            }, {
+                id: "ink-reviewer",
+                email: "ink-reviewer@example.com",
+                name: "Ink Reviewer",
+                password: "fixture-ink-password",
+                organizationId: "teacher_inkreview",
+                memberRole: "admin",
+                plan: "pro",
             }]),
             OMR_TEACHER_ACCOUNTS: "",
             TEACHER_LOGIN_ID: "admin",
