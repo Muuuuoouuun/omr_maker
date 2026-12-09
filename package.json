@@ -104,7 +104,8 @@
     "source-map-js": "1.2.2",
     "@next/eslint-plugin-next": {
       "fast-glob": "$fast-glob"
-    }
+    },
+    "tar": "8.1.5"
   },
   "engines": {
     "node": ">=22.13.0"
