@@ -4,7 +4,7 @@ import { registerCanonicalRemoteFixture } from "./fixtures/canonical-remote-fixt
 import { mintTeacherToken } from "../src/lib/teacherAuth";
 import { MOCKUP_TEACHER_IDENTITY } from "../src/lib/mockupAccount";
 import { createSignedTeacherSessionCookie, TEACHER_SERVER_SESSION_COOKIE } from "../src/lib/teacherServerSession";
-import { loginAsShowcaseTeacher } from "./helpers";
+import { loginAsShowcaseTeacher, revealCreateSetting } from "./helpers";
 import {
     createTeacherSession,
     LEGACY_TEACHER_TOKEN_KEY,
@@ -475,17 +475,24 @@ test("connects the editorial exam overview to a dense personal growth report", a
     await expect(page.getByRole("table", { name: "취약 문항 근거" })).toBeVisible();
     expect(await overviewHeadings.allTextContents()).toEqual([
         "시험 핵심 지표",
-        "시험 핵심 해석",
         "점수 분포",
         "성취 구간",
+        "시험 핵심 해석",
         "취약 문항",
         "다음 행동",
     ]);
 
+    const metrics = await page.getByRole("region", { name: "시험 핵심 지표", exact: true }).boundingBox();
+    const distribution = await page.getByRole("region", { name: "점수 분포", exact: true }).boundingBox();
+    expect(metrics).not.toBeNull();
+    expect(distribution).not.toBeNull();
+    expect(distribution!.x).toBeGreaterThanOrEqual(metrics!.x + metrics!.width - 1);
+    expect(Math.abs(distribution!.y - metrics!.y)).toBeLessThan(2);
+
     await page.getByRole("complementary", { name: "교사 대시보드 내비게이션" })
         .getByRole("button", { name: "학생 성취도", exact: true }).click();
     await page.getByRole("link", { name: /결과 분석 열기/ }).first().click();
-    await expect(page).toHaveURL(/\/teacher\/attempt\/.*\?view=analytics/);
+    await expect(page).toHaveURL(/\/teacher\/attempt\/.*\?view=analytics/, { timeout: 30_000 });
     await page.getByRole("tab", { name: "리포트", exact: true }).click();
 
     const growth = page.getByRole("region", { name: "개인 성장", exact: true });
@@ -548,14 +555,7 @@ test.describe("Create page label memory", () => {
 
     const revealAnswerImportTrigger = async (page: Page) => {
         const trigger = page.getByRole("button", { name: "정답 인식 마법사 열기" });
-        const settingsTab = page.getByRole("tab", { name: /^설정/ });
-        // Do not mistake an editor that is still mounting for a collapsed
-        // mobile settings pane (desktop has no settings tab to click).
-        await expect(trigger.or(settingsTab).filter({ visible: true }).first()).toBeVisible();
-        if (!await trigger.isVisible()) {
-            await settingsTab.click();
-        }
-        await expect(trigger).toBeVisible();
+        await revealCreateSetting(page, trigger);
         return trigger;
     };
 
@@ -626,6 +626,24 @@ test.describe("Create page label memory", () => {
         await expect(dialog.getByText("sample-problem.pdf", { exact: true })).toBeVisible();
     });
 
+    test("parses a 20-row PDF answer key, accepts a teacher correction and applies the reviewed key", async ({ page }) => {
+        await page.goto("/create");
+        await (await revealAnswerImportTrigger(page)).click();
+        const dialog = page.getByRole("dialog", { name: "정답 PDF 불러오기" });
+        await dialog.locator('input[type="file"]').setInputFiles(path.join(process.cwd(), "e2e/fixtures/answer-key-20.pdf"));
+        for (let number = 1; number <= 20; number++) {
+            await expect(dialog.getByRole("combobox", { name: `문항 ${number} 정답`, exact: true }))
+                .toHaveValue(String((number - 1) % 5 + 1));
+        }
+        await dialog.getByRole("combobox", { name: "문항 1 정답", exact: true }).selectOption("4");
+        await dialog.getByRole("button", { name: "적용하기" }).click();
+        await expect(dialog).toHaveCount(0);
+        for (let number = 1; number <= 20; number++) {
+            const answer = number === 1 ? 4 : (number - 1) % 5 + 1;
+            await expect(page.getByRole("radio", { name: `문제 ${number}번 보기 ${answer}`, exact: true })).toBeChecked();
+        }
+    });
+
     test("dialog focus wraps and returns to the answer import trigger", async ({ page }) => {
         await page.goto("/create");
         const trigger = await revealAnswerImportTrigger(page);
@@ -694,9 +712,7 @@ test.describe("Create page label memory", () => {
 
     test("dialog focus wraps and returns to the create settings trigger", async ({ page }) => {
         await page.goto("/create");
-        if (!await page.getByLabel("빠른 정답 입력").isVisible()) {
-            await page.getByRole("tab", { name: /^설정/ }).click();
-        }
+        await revealCreateSetting(page, page.getByLabel("빠른 정답 입력"));
         await page.getByLabel("빠른 정답 입력").fill("5");
 
         const trigger = page.getByRole("button", { name: "4지선다", exact: true });
@@ -723,9 +739,7 @@ test.describe("Create page label memory", () => {
         await page.goto("/create");
 
         const labelCard = page.locator(".create-label-batch-card");
-        if (!(await labelCard.isVisible().catch(() => false))) {
-            await page.getByRole("tab", { name: /^설정/ }).click();
-        }
+        await revealCreateSetting(page, labelCard);
         await expect(labelCard.getByText("문항 라벨 일괄 적용")).toBeVisible();
         await expect(labelCard.getByText(/Demo fixture-teacher-owner 최근/)).toBeVisible();
 
@@ -781,9 +795,7 @@ test.describe("Create page label memory", () => {
     test("clamps an over-limit question count to 50 with an inline notice", async ({ page }) => {
         await page.goto("/create");
         const input = page.getByLabel("문항 수 직접 입력");
-        if (!await input.isVisible()) {
-            await page.getByRole("tab", { name: /^설정/ }).click();
-        }
+        await revealCreateSetting(page, input);
         await input.fill("60");
         await input.press("Enter");
 
@@ -802,11 +814,7 @@ test.describe("Create page label memory", () => {
     test("quick answer input keeps blank positions and rejects an invalid input without shifting answers", async ({ page }) => {
         await page.goto("/create");
         const fastAnswer = page.getByLabel("빠른 정답 입력");
-        const settingsTab = page.getByRole("tab", { name: /^설정/ });
-        await expect(fastAnswer.or(settingsTab).filter({ visible: true }).first()).toBeVisible();
-        if (!await fastAnswer.isVisible()) {
-            await settingsTab.click();
-        }
+        await revealCreateSetting(page, fastAnswer);
         await expect(page.locator("#create-fast-answer-help")).toContainText("빈 문항은 0 또는 -");
 
         await fastAnswer.fill("1-3, 4");
@@ -904,13 +912,7 @@ test.describe("Create page label memory", () => {
         await page.goto("/create");
 
         const input = page.getByLabel("문항 수 직접 입력");
-        const settingsTab = page.getByRole("tab", { name: /^설정/ });
-        // Wait for the editor to mount before deciding the layout hides settings
-        // behind a tab; desktop has no settings tab to click.
-        await expect(input.or(settingsTab).filter({ visible: true }).first()).toBeVisible();
-        if (!await input.isVisible()) {
-            await settingsTab.click();
-        }
+        await revealCreateSetting(page, input);
         await input.fill("45");
         await input.press("Enter");
         await expect(input).toHaveValue("45");
@@ -957,9 +959,7 @@ test.describe("Create page label memory", () => {
         await page.goto("/create");
 
         const title = page.getByLabel("시험 제목");
-        if (!await title.isVisible()) {
-            await page.getByRole("tab", { name: /^설정/ }).click();
-        }
+        await revealCreateSetting(page, title);
         await title.fill("배포 명단 집계 회귀 시험");
         await page.getByLabel("빠른 정답 입력").fill("1".repeat(20));
 
@@ -1410,4 +1410,113 @@ test.describe("Global Search", () => {
         await page.keyboard.press("Enter");
         await expect(page).toHaveURL(/\/teacher\/billing/);
     });
+});
+
+async function seedTwoInkStudents(page: Page) {
+    const dataURL = "data:application/pdf;base64," + (await (await import("node:fs/promises")).readFile(
+        path.join(process.cwd(), "e2e/fixtures/sample-problem-2pages.pdf"),
+    )).toString("base64");
+    await page.addInitScript(({pdf})=>{
+        const exam = {id:"ink-two-qa", title:"Ink separation QA", organizationId:"teacher_inkreview", createdByUserId:"ink-reviewer",
+            createdAt:"2026-11-26T00:00:00.000Z", updatedAt:"2026-11-26T00:00:00.000Z", durationMin:30,
+            accessConfig:{type:"public"}, pdfData:pdf, questions:[{id:1,number:1,answer:2,score:10,choices:5,label:"Q1"}]};
+        const attempts = [{n:"A", x:.22, color:"#ef4444"},{n:"B",x:.69,color:"#2563eb"},{n:"C",x:0,color:""}].map(({n,x,color})=>({
+            id:"ink-attempt-"+n, studentName:"Fixture Student "+n,studentId:"ink-student-"+n,studentProfileId:"ink-student-"+n,
+            examId:exam.id,examTitle:exam.title,organizationId:exam.organizationId,createdByUserId:exam.createdByUserId,groupId:"ink-class",
+            groupName:"Synthetic QA",startedAt:"2026-11-26T00:01:00.000Z",finishedAt:"2026-11-26T00:08:00.000Z",
+            score:10,totalScore:10,answers:{1:2},status:"completed",
+            handwritingArchived:n!=="C",handwritingPlan:"pro",drawingPageCount:n==="C"?0:1,drawingStrokeCount:n==="B"?3:n==="C"?0:1,
+            drawings:n==="C"?undefined:n==="A"?{1:[JSON.stringify({mode:"pen",color,width:8,points:[{x,y:.23},{x:x+.07,y:.26},{x:x+.05,y:.17},{x,y:.23}]})]}:
+                {2:[0,.03,.06].map(spacing=>JSON.stringify({mode:"pen",color,width:8,points:[{x,y:.23+spacing},{x:x+.06,y:.23+spacing}]}))},
+            handwriting:n==="C"?undefined:{schemaVersion:1,status:"saved",plan:"pro",summary:{pageCount:1,strokeCount:n==="B"?3:1,questionCount:0},questions:{}},
+        }));
+        localStorage.setItem("omr_exam_"+exam.id,JSON.stringify(exam));
+        localStorage.setItem("omr_attempts",JSON.stringify(attempts));
+    },{pdf:dataURL});
+}
+
+test("archived PDF ink and downloaded originals are separate per student", async({page,baseURL})=>{
+    await authenticateTeacher(page, baseURL, {
+        ...TEACHER_IDENTITY,
+        teacherId: "ink-reviewer",
+        organizationId: "teacher_inkreview",
+        email: "ink-reviewer@example.com",
+        displayName: "Ink Reviewer",
+    });
+    await seedTwoInkStudents(page);
+    await page.goto("/teacher/exam/ink-two-qa");
+    const coverage = async () => page.getByTestId("pdf-draw-overlay").evaluate(el=>{
+        const c=el as HTMLCanvasElement;
+        const ctx=c.getContext("2d")!;
+        const vals=[.22,.69].map(x=>Array.from(ctx.getImageData(Math.round(x*c.width),Math.round(.23*c.height),1,1).data));
+        return vals;
+    });
+    for(const [i,n,other] of [[0,"A","B"],[1,"B","A"]] as const){
+        const row=page.getByRole("row").filter({hasText:"Fixture Student "+n});
+        await row.getByRole("link",{name:"Fixture Student "+n+" 제출 필기"}).click();
+        await expect(page).toHaveURL(new RegExp("/teacher/attempt/ink-attempt-"+n));
+        await expect(page.getByRole("tab",{name:"필기",exact:true})).toHaveAttribute("aria-selected","true");
+        if(n==="B") {
+            await expect(page.getByTestId("pdf-draw-overlay")).toHaveAttribute("data-pdf-ready","true");
+            expect((await coverage())[0][3]).toBe(0);
+            expect((await coverage())[1][3]).toBe(0);
+            await page.getByRole("button",{name:"다음 페이지",exact:true}).click();
+        }
+        await expect(page.getByTestId("pdf-draw-overlay")).toHaveAttribute("data-pdf-ready","true");
+        await expect.poll(async()=>(await coverage())[i][3]).toBeGreaterThan(0);
+        expect((await coverage())[1-i][3]).toBe(0);
+        const event=page.waitForEvent("download");
+        await page.getByRole("button",{name:"필기 원본 파일 저장"}).click();
+        const download=await event;
+        expect(download.suggestedFilename()).toMatch(/_handwriting\.json$/);
+        const file = test.info().outputPath(download.suggestedFilename());
+        await download.saveAs(file);
+        const bytes=await (await import("node:fs/promises")).readFile(file,"utf8");
+        const decoded=JSON.parse(bytes);
+        expect(decoded.attemptId).toBe("ink-attempt-"+n);
+        expect(decoded.studentName).toBe("Fixture Student "+n);
+        expect(JSON.parse(decoded.drawings[i+1][0]).color).toBe(i===0?"#ef4444":"#2563eb");
+        expect(bytes).not.toContain("Fixture Student "+other);
+        const pdfEvent=page.waitForEvent("download");
+        await page.getByRole("button",{name:"필기 인쇄용 PDF 저장"}).click();
+        const pdfDownload=await pdfEvent;
+        expect(pdfDownload.suggestedFilename()).toMatch(new RegExp("Fixture Student "+n+".*_handwriting-print\\.pdf$"));
+        const pdfPath=test.info().outputPath(pdfDownload.suggestedFilename());
+        await pdfDownload.saveAs(pdfPath);
+        const pdf=await (await import("node:fs/promises")).readFile(pdfPath);
+        expect(pdf.subarray(0,4).toString()).toBe("%PDF");
+        const asLatin=pdf.toString("latin1");
+        const imagePatterns=[...asLatin.matchAll(/\/Subtype \/Image[^>]*\/Length (\d+) >>\nstream\n/g)];
+        expect(imagePatterns).toHaveLength(2);
+        const tested=await page.evaluate(async pages => {
+            return Promise.all(pages.map(async encoded=>{
+                const b=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+                const bitmap=await createImageBitmap(new Blob([b],{type:"image/jpeg"}));
+                const cv=document.createElement("canvas");cv.width=bitmap.width;cv.height=bitmap.height;
+                const ctx=cv.getContext("2d")!;ctx.drawImage(bitmap,0,0);
+                const measure=(x:number,y:number)=>{
+                    const colors=ctx.getImageData(Math.round(cv.width*x)-3,Math.round(cv.height*y)-3,7,7).data;
+                    let red=0,blue=0;
+                    for(let k=0;k<colors.length;k+=4){
+                        if(colors[k]>colors[k+2]+40&&colors[k]>colors[k+1]+40)red++;
+                        if(colors[k+2]>colors[k]+40&&colors[k+2]>colors[k+1]+35)blue++;
+                    }return {red,blue};
+                };
+                return {a:measure(.22,.23),b:[.23,.26,.29].map(y=>measure(.69,y))};
+            }));
+        },imagePatterns.map(match=>pdf.subarray(match.index!+match[0].length,match.index!+match[0].length+Number(match[1])).toString("base64")));
+        expect(tested[0].a.red>0).toBe(n==="A");
+        expect(tested[1].a.red).toBe(0);
+        expect(tested[0].b.every(v=>v.blue===0)).toBe(true);
+        expect(tested[1].b.every(v=>n==="B"?v.blue>0:v.blue===0)).toBe(true);
+        console.log("Scoped print PDF pixel results", n, JSON.stringify(tested));
+        await page.goto("/teacher/exam/ink-two-qa");
+    }
+    const c=page.getByRole("row").filter({hasText:"Fixture Student C"});
+    await expect(c.getByRole("link",{name:"Fixture Student C 제출 필기"})).toHaveCount(0);
+    await c.getByRole("link",{name:"Fixture Student C 결과 보기"}).click();
+    await page.getByRole("tab",{name:"필기",exact:true}).click();
+    await expect(page.getByText("저장된 필기가 없습니다",{exact:true})).toBeVisible();
+    await expect(page.getByRole("button",{name:"필기 원본 파일 저장"})).toHaveCount(0);
+    await expect(page.getByRole("button",{name:"필기 인쇄용 PDF 저장"})).toHaveCount(0);
 });

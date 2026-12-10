@@ -12,6 +12,7 @@ vi.mock('@/lib/durableRateLimit', () => ({ applyDurableRateLimit: mocks.rate }))
 vi.mock('@/app/actions/premiumAccess', () => ({ authorizePlanEntitlement: mocks.entitlement, authorizeSharedAiRecognition: mocks.quota, releaseSharedAiRecognition: mocks.release }));
 vi.mock('@google/generative-ai', () => ({ GoogleGenerativeAI: class { getGenerativeModel() { return { generateContent: mocks.generate }; } } }));
 import { analyzeExamImages } from './analyzeExam';
+import { analyzeAnswerImages } from './analyzeKey';
 
 const images = ['data:image/jpeg;base64,YWJj'];
 const questions = [{ id: 7, number: 1 }];
@@ -27,7 +28,34 @@ beforeEach(() => {
     mocks.generate.mockResolvedValue({ response: { text: () => '[]' } });
     vi.stubEnv('GEMINI_API_KEY', 'server-key');
 });
+
+describe('answer key provider errors', () => {
+    it('returns a client-readable billing error after one provider request', async () => {
+        const error = Object.assign(new Error('Error fetching from /models/private:generateContent'), { status: 402 });
+        mocks.generate.mockRejectedValueOnce(error);
+        const result = await analyzeAnswerImages(images);
+        expect(result).toEqual({ error: expect.stringContaining('텍스트 PDF') });
+        expect(JSON.stringify(result)).not.toContain('private');
+        expect(mocks.generate).toHaveBeenCalledTimes(1);
+    });
+
+    it('recovers rows with the fallback model when the first model is unavailable', async () => {
+        const rows = [{ questionNum: 1, answer: 3 }];
+        const error = Object.assign(new Error('Error fetching from /models/private:generateContent'), { status: 404 });
+        mocks.generate.mockRejectedValueOnce(error).mockResolvedValueOnce({ response: { text: () => JSON.stringify(rows) } });
+        await expect(analyzeAnswerImages(images)).resolves.toEqual(rows);
+        expect(mocks.generate).toHaveBeenCalledTimes(2);
+    });
+});
 describe('premium exam analysis action', () => {
+    it('enforces the four-page limit before reserving shared usage or calling the provider', async () => {
+        await expect(analyzeExamImages(Array(5).fill(images[0]), questions)).rejects.toThrow('최대 4쪽');
+        expect(mocks.quota).not.toHaveBeenCalled();
+        expect(mocks.generate).not.toHaveBeenCalled();
+        await expect(analyzeExamImages(Array(4).fill(images[0]), questions)).resolves.toEqual([]);
+        expect(mocks.quota).toHaveBeenCalledOnce();
+        expect(mocks.generate).toHaveBeenCalledOnce();
+    });
     it('requires authenticated mutation authorization before provider', async () => {
         mocks.session.mockResolvedValue(null);
         await expect(analyzeExamImages(images, questions, 'personal-key')).rejects.toThrow('로그인');

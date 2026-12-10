@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { exactNextActionId, loginAsTeacher, resetBrowserState } from "./helpers";
+import { exactNextActionId, loginAsTeacher, resetBrowserState, revealCreateSetting } from "./helpers";
 
 test("teacher dashboard keeps a scoped degraded snapshot strictly read only", async ({ page, context }) => {
     test.info().annotations.push({ type: "release-proof", description: "teacher_core_truthful_load_states" });
@@ -339,7 +339,7 @@ test("teacher roster and distribution preserve failure, recovery, and degraded c
         exactNextActionId("src/app/actions/teacherExam.ts", "getTeacherExamEntryInviteMetadata", createWorker),
     ].forEach(id => capabilityReadActionIds.add(id));
     const title = page.getByLabel("시험 제목");
-    if (!await title.isVisible()) await page.getByRole("tab", { name: /^설정/ }).click();
+    await revealCreateSetting(page, title);
     await title.fill("배포 명단 실패 검증 시험");
     await page.getByLabel("빠른 정답 입력").fill("1".repeat(20));
     await page.evaluate(() => {

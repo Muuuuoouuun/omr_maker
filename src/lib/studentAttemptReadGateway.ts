@@ -5,6 +5,7 @@ import {
     type StudentAttemptListResult,
     type StudentAttemptReviewExam,
     type StudentTrustedOfficialReview,
+    type StudentReviewRecovery,
 } from "@/lib/studentAttemptHistoryContract";
 import type { StudentServerSession } from "@/lib/studentServerSession";
 import {
@@ -30,7 +31,10 @@ import {
     buildStudentWeaknessGroups,
     resolveAttemptGrading,
     summarizeAttemptBehavior,
+    summarizeCanonicalQuestionSubset,
 } from "@/lib/premiumAnalytics";
+
+import { buildAttemptRetakeRecovery, buildSourceAttemptRecovery } from "./retakeRecovery";
 
 interface StudentAttemptReadResult<T> {
     data: T | null;
@@ -253,10 +257,42 @@ export async function listStudentAttemptsWithGateway(
     return { status: "loaded", attempts };
 }
 
+async function readRelatedRecovery(
+    client: StudentAttemptReadGatewayClient, session: StudentServerSession, exam: Exam, attempt: Attempt,
+): Promise<StudentReviewRecovery | undefined> {
+    const retake = attempt.retake;
+    const limit = retake ? 1 : INITIAL_OPERATIONS_LIMITS.studentAttempts + 1;
+    const result = await client.from("omr_attempts").select(SUPABASE_ATTEMPT_LIST_READ_COLUMNS)
+        .eq("organization_id", session.organizationId).eq("student_profile_id", session.studentId)
+        .eq("student_id", session.studentId).eq("status", "completed").eq("exam_id", exam.id)
+        .eq(retake ? "id" : "retake_source_attempt_id", retake?.sourceAttemptId ?? attempt.id)
+        .limit(limit);
+    if (result.error || !result.data?.length || result.data.length > INITIAL_OPERATIONS_LIMITS.studentAttempts) return;
+    const related = result.data.map(row => parseScopedAttempt(row, session, true));
+    if (related.some(row => !row)) return;
+    if (retake) {
+        const source = related[0];
+        if (!source || source.id === attempt.id) return;
+        const insight = buildAttemptRetakeRecovery(exam, attempt, source);
+        if (!insight) return;
+        const { targetCount, recoveredCount, regressedCount, recoveryRate } = insight;
+        return {
+            retake: { targetCount, recoveredCount, regressedCount, recoveryRate },
+            sourceScorePercent: summarizeCanonicalQuestionSubset(exam, source, retake.questionIds)?.scorePercent,
+        };
+    }
+    const summary = buildSourceAttemptRecovery(exam, attempt, related.filter((row): row is Attempt => row !== null));
+    if (summary?.retakeCount) return { source: {
+        recoveredQuestionIds: summary.recoveredQuestionIds,
+        unrecoveredQuestionIds: summary.unrecoveredQuestionIds,
+    } };
+}
+
 export async function loadStudentAttemptWithGateway(
     client: StudentAttemptReadGatewayClient,
     attemptId: string,
     session: StudentServerSession,
+    mayReadRecovery?: () => Promise<boolean>,
 ): Promise<StudentAttemptDetailResult> {
     const normalizedAttemptId = clean(attemptId);
     if (!normalizedAttemptId) return { status: "not_found" };
@@ -359,6 +395,10 @@ export async function loadStudentAttemptWithGateway(
         };
     }
 
+    const needsComparison = attempt.retake || trustedReview?.questionResults.some(row => row.status === "wrong" || row.status === "unanswered");
+    const recovery = trustedReview && needsComparison && await mayReadRecovery?.().catch(() => false)
+        ? await readRelatedRecovery(client, session, reviewAnalyticsExam, attempt).catch(() => undefined)
+        : undefined;
     const handwritingRef = ownedRemoteHandwritingRef(attempt, session);
     return {
         status: "loaded",
@@ -368,6 +408,7 @@ export async function loadStudentAttemptWithGateway(
             ...(handwritingRef ? { handwritingRef } : {}),
             ...(retakeEligibleQuestionIds?.length ? { retakeEligibleQuestionIds } : {}),
             ...(trustedReview ? { trustedReview } : {}),
+            ...(recovery ? { recovery } : {}),
         },
     };
 }

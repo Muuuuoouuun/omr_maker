@@ -61,6 +61,7 @@ function normalizeText(value: string): string {
         .replace(/[．。]/g, ".")
         .replace(/[（]/g, "(")
         .replace(/[）]/g, ")")
+        .replace(/[［]/g, "[")
         .replace(/[］]/g, "]")
         .replace(/\s+/g, " ")
         .trim();
@@ -81,6 +82,12 @@ function matchQuestionToken(raw: string): QuestionTokenMatch | null {
             kind: "q_prefixed",
             body: qPrefixedInline[2].trim(),
         };
+    }
+
+    const koreanHeading = text.match(/^(?:문항\s*(\d{1,3})|(?:제\s*)?(\d{1,3})\s*번\s*문제)(?:\s*[.:)\]]\s*|\s+|$)(.*)$/);
+    if (koreanHeading) {
+        const body = koreanHeading[3].trim();
+        return { questionNumber: Number(koreanHeading[1] ?? koreanHeading[2]), kind: body ? "inline" : "punctuated", body };
     }
 
     const inline = text.match(/^(?:Q\s*)?\[?\s*(\d{1,3})\s*[\]\.)]\s*(?=[가-힣A-Za-z㉠-㉻(（「『<〈《])(.+)$/i);

@@ -196,9 +196,10 @@ export default defineConfig({
         reuseExistingServer: process.env.PLAYWRIGHT_REUSE_EXISTING_SERVER === "1",
         timeout: 60_000,
         env: {
-            ...process.env,
+            // Playwright inherits the parent environment for the child process.
+            // Keep unrelated credentials out of serialized reporter configuration.
             OMR_PLAN_DEV_SIMULATION: "1",
-            OMR_DEV_PLAN: "free",
+            OMR_DEV_PLAN: "",
             OMR_TEACHER_IDENTITY_MODE: "self_service",
             TEACHER_SESSION_SECRET: e2eTeacherSessionSecret,
             TEACHER_ACCOUNTS: JSON.stringify([{
@@ -209,6 +210,15 @@ export default defineConfig({
                 organizationId: "default",
                 organizationName: "E2E Workspace",
                 memberRole: "admin",
+                plan: "free",
+            }, {
+                id: "ink-reviewer",
+                email: "ink-reviewer@example.com",
+                name: "Ink Reviewer",
+                password: "fixture-ink-password",
+                organizationId: "teacher_inkreview",
+                memberRole: "admin",
+                plan: "pro",
             }]),
             OMR_TEACHER_ACCOUNTS: "",
             TEACHER_LOGIN_ID: "admin",
@@ -222,6 +232,7 @@ export default defineConfig({
             SUPABASE_URL: "",
             SUPABASE_SERVICE_ROLE_KEY: "",
             OMR_SUPABASE_SERVICE_ROLE_KEY: "",
+            GEMINI_API_KEY: "",
             STUDENT_ATTEMPT_SECRET: "",
             OMR_STUDENT_ATTEMPT_SECRET: "",
             STUDENT_SESSION_SECRET: "omr-maker-e2e-student-session-secret-2026",

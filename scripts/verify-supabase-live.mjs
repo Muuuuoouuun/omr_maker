@@ -446,17 +446,23 @@ async function runSqlMatrix(
     psqlFile("supabase/kakao-reminder-entitlement-assertions.sql");
     psqlFile("supabase/solapi-reminder-assertions.sql");
     psqlFile("supabase/remediation-assertions.sql");
+    psqlFile("supabase/student-mistake-notes-assertions.sql");
     psqlFile("supabase/kakao-reminder-entitlement-concurrency-lock.sql");
     psqlFile("supabase/individual-student-assignments-assertions.sql");
     psqlFile("supabase/teacher-force-finish-compact-assertions.sql");
     psqlFile("supabase/teacher-session-revocation-assertions.sql");
+    psqlFile("supabase/subquestion-review-identity-assertions.sql");
     psqlFile("supabase/pilot-org-teacher-assertions.sql");
     psqlFile("supabase/qa-free-owner-assertions.sql");
+    psqlFile("supabase/provisioned-teacher-canary-assertions.sql");
+    psqlFile("supabase/legacy-organization-recovery-assertions.sql");
     psqlFile("supabase/permanent-demo-assertions.sql");
     psqlFile("supabase/production-server-boundary.sql");
     psqlFile("supabase/live-test-boundary-assertions.sql");
     psqlFile("supabase/pilot-org-teacher-assertions.sql");
     psqlFile("supabase/qa-free-owner-assertions.sql");
+    psqlFile("supabase/provisioned-teacher-canary-assertions.sql");
+    psqlFile("supabase/legacy-organization-recovery-assertions.sql");
     psqlFile("supabase/permanent-demo-assertions.sql");
     releaseProofReports.push(releaseProofReport(psqlFile("supabase/initial-operations-release-proof-assertions.sql", [], {
         capture: true,
@@ -470,6 +476,7 @@ async function runSqlMatrix(
     psqlFile("supabase/qa-free-owner-assertions.sql");
     psqlFile("supabase/permanent-demo-assertions.sql");
     psqlFile("supabase/remediation-assertions.sql");
+    psqlFile("supabase/student-mistake-notes-assertions.sql");
     releaseProofReports.push(releaseProofReport(psqlFile("supabase/initial-operations-release-proof-assertions.sql", [], {
         capture: true,
         variables: ["release_proof_phase=rollback_asserted"],
@@ -484,13 +491,18 @@ async function runSqlMatrix(
     })));
     psqlFile("supabase/live-test-assertions.sql");
     psqlFile("supabase/remediation-assertions.sql");
+    psqlFile("supabase/student-mistake-notes-assertions.sql");
     psqlFile("supabase/roster-snapshot-cas-assertions.sql");
+    psqlFile("supabase/roster-snapshot-timezone-assertions.sql");
     psqlFile("supabase/teacher-notification-summary-assertions.sql");
     psqlFile("supabase/teacher-notification-state-assertions.sql");
     releaseProofReports.push(releaseProofReport(psqlFile("supabase/initial-operations-release-proof-assertions.sql", [], {
         capture: true,
         variables: ["release_proof_phase=final_asserted"],
     })));
+    // This fixture deliberately commits independent RPC transactions. Run it
+    // last, on the disposable cluster, after the rollback/reapply checks.
+    psqlFile("supabase/retake-session-continuation-assertions.sql");
     return deriveLivePgReleaseProofs({ reports: releaseProofReports });
 }
 

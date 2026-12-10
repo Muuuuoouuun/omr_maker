@@ -1,3 +1,5 @@
+import { normalizeAnswerValue, parseQuestionNumber } from "./answerRecognitionTokens";
+
 export const AI_ANSWER_MODELS = {
     default: "gemini-3.5-flash",
     highAccuracy: "gemini-3.1-pro-preview",
@@ -21,49 +23,6 @@ export interface AiAnswerQualityReport {
     missingQuestionGaps: number;
 }
 
-const ANSWER_MAP: Record<string, number> = {
-    A: 1,
-    B: 2,
-    C: 3,
-    D: 4,
-    E: 5,
-    "①": 1,
-    "②": 2,
-    "③": 3,
-    "④": 4,
-    "⑤": 5,
-    "가": 1,
-    "나": 2,
-    "다": 3,
-    "라": 4,
-    "마": 5,
-};
-
-function parseQuestionNumber(value: unknown): number | null {
-    if (typeof value === "number") {
-        return Number.isInteger(value) && value > 0 ? value : null;
-    }
-    if (typeof value !== "string") return null;
-    const match = value.match(/\d+/);
-    return match ? Number(match[0]) : null;
-}
-
-function parseAnswerValue(value: unknown): number | null {
-    if (typeof value === "number") {
-        return Number.isInteger(value) && value >= 1 && value <= 5 ? value : null;
-    }
-    if (typeof value !== "string") return null;
-
-    const trimmed = value.trim();
-    if (!trimmed) return null;
-
-    const mapped = ANSWER_MAP[trimmed.toUpperCase()] ?? ANSWER_MAP[trimmed];
-    if (mapped) return mapped;
-
-    const numeric = trimmed.match(/[1-5](?=\s*번|\s*$|[^0-9])/);
-    return numeric ? Number(numeric[0]) : null;
-}
-
 function extractCandidateFields(row: unknown): { questionNum: number | null; answer: number | null; confidence?: number } {
     if (!row || typeof row !== "object") {
         return { questionNum: null, answer: null };
@@ -76,7 +35,7 @@ function extractCandidateFields(row: unknown): { questionNum: number | null; ans
 
     return {
         questionNum: parseQuestionNumber(item.questionNum ?? item.question ?? item.number ?? item.id ?? item.no ?? item.q),
-        answer: parseAnswerValue(item.answer ?? item.correctAnswer ?? item.correct ?? item.value ?? item.val ?? item.choice),
+        answer: normalizeAnswerValue(item.answer ?? item.correctAnswer ?? item.correct ?? item.value ?? item.val ?? item.choice),
         confidence,
     };
 }

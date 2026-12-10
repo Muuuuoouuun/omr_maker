@@ -162,22 +162,21 @@ describe("official student review page", () => {
     });
 
     it("reports a retake as re-answered questions, not a celebrated recovery", async () => {
-        retakeRecoveryMock.mockReturnValue({
-            targetCount: 2, recoveredCount: 1, regressedCount: 0, recoveryRate: 50,
-            recoveredQuestionIds: [1], unrecoveredQuestionIds: [2], regressedQuestionIds: [],
+        detailMock.mockResolvedValue({
+            ...trustedDetail([{ id: 1, selected: 2, answer: 2 }, { id: 2, selected: 3, answer: 1 }], {
+                retake: { sourceAttemptId: "attempt-0", questionIds: [1, 2], mode: "wrong" },
+            }),
+            recovery: { sourceScorePercent: 0, retake: { targetCount: 2, recoveredCount: 1, regressedCount: 0, recoveryRate: 50 } },
         });
-        detailMock.mockResolvedValue(trustedDetail([
-            { id: 1, selected: 2, answer: 2 },
-            { id: 2, selected: 3, answer: 1 },
-        ], {
-            retake: { sourceAttemptId: "attempt-0", questionIds: [1, 2], mode: "wrong", sourceScore: 0, sourceTotalScore: 10 },
-        }));
         render(<ReviewPage />);
         await waitFor(() => expect(screen.getByText("재시험 결과")).toBeTruthy());
         expect(screen.getByText("원시험에서 틀린 2문항 중 1문항을 다시 풀어 맞혔어요.")).toBeTruthy();
         expect(screen.getByText("같은 문제를 해설을 본 뒤 다시 맞힌 결과예요. 실력이 늘었는지는 비슷한 유형의 새 문제로 확인해보세요.")).toBeTruthy();
         expect(screen.getByText("다시 맞힘")).toBeTruthy();
         expect(screen.getByText("재시험 범위 점수")).toBeTruthy();
+        expect(screen.getByText("0% → 50%")).toBeTruthy();
+        expect(retakeRecoveryMock).not.toHaveBeenCalled();
+        expect(detailMock).toHaveBeenCalledTimes(1);
         expect(document.body.textContent).not.toMatch(/회복 성공|🚀|재시험 회복/);
     });
 });

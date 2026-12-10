@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DistributeModal from "./DistributeModal";
 
@@ -89,9 +89,9 @@ const readyRoster = {
     },
 };
 
-function renderExistingExam(initialAccessConfig: { type: "group"; groupIds: string[] } | { type: "targeted" }) {
-    return render(<DistributeModal
-        isOpen
+function existingExam(initialAccessConfig: { type: "group"; groupIds: string[] } | { type: "targeted" }, isOpen = true) {
+    return <DistributeModal
+        isOpen={isOpen}
         onClose={vi.fn()}
         onSaveAndShare={vi.fn()}
         onAssignStudents={vi.fn()}
@@ -105,7 +105,11 @@ function renderExistingExam(initialAccessConfig: { type: "group"; groupIds: stri
         initialAccessConfig={initialAccessConfig}
         examId="exam-existing"
         isExistingExam
-    />);
+    />;
+}
+
+function renderExistingExam(initialAccessConfig: { type: "group"; groupIds: string[] } | { type: "targeted" }) {
+    return render(existingExam(initialAccessConfig));
 }
 
 afterEach(cleanup);
@@ -139,6 +143,98 @@ beforeEach(() => {
 });
 
 describe("DistributeModal canonical roster recovery", () => {
+    it.each(["public", "group"] as const)("shows and copies the student entry requirements for a %s link", async accessType => {
+        const url = accessType === "group"
+            ? "https://classroom.example.invalid/solve/exam-existing#invite=synthetic"
+            : "https://classroom.example.invalid/solve/exam-existing";
+        const metadata = {
+            examId: "exam-existing", inviteId: "synthetic-id", targetType: "groups", targetIds: ["fixture-class"],
+            generation: 2, issuedAt: "2026-08-09T01:00:00.000Z", expiresAt: "2099-08-09T02:00:00.000Z", revokedAt: null,
+        };
+        controls.loadRoster.mockReset().mockResolvedValue(readyRoster);
+        controls.loadMetadata.mockResolvedValue({ status: "found", metadata });
+        const modal = existingExam({ type: "group", groupIds: ["fixture-class"] });
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        vi.stubGlobal("navigator", { clipboard: { writeText } });
+        try {
+            render(<DistributeModal {...modal.props}
+                initialAccessConfig={accessType === "group" ? modal.props.initialAccessConfig : { type: "public", pin: "7194" }}
+                initialShareUrl={accessType === "public" ? url : undefined}
+                inviteRawUrlState={accessType === "group" ? { ...metadata, url } : null}
+            />);
+            const guidance = await screen.findByText(accessType === "group" ? /^초대받은 반의 학생만/ : /^공개 시험입니다/);
+            if (accessType === "group") {
+                expect(guidance).toHaveTextContent("학생번호 또는 명단 이메일과 시작 코드");
+                expect(guidance).not.toHaveTextContent("게스트");
+            } else {
+                expect(guidance).toHaveTextContent("게스트로 입장");
+                expect(guidance).toHaveTextContent("시험 PIN은 선생님께 따로 확인");
+                expect(guidance).not.toHaveTextContent("7194");
+            }
+            fireEvent.click(screen.getByRole("button", { name: "안내 문구 복사" }));
+            await waitFor(() => expect(writeText).toHaveBeenCalledWith(`[OMR 시험 응시 안내]\n${guidance.textContent}\n응시 링크: ${url}`));
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("offers the same issued link for manual copying when clipboard access is unavailable", async () => {
+        const url = "http://localhost:18893/solve/synthetic-a";
+        controls.loadRoster.mockReset().mockResolvedValue(readyRoster);
+        const modal = existingExam({ type: "group", groupIds: [] });
+        render(<DistributeModal {...modal.props} initialAccessConfig={{ type: "public" }} initialShareUrl={url} />);
+        expect(screen.queryByRole("textbox", { name: "학생 응시 링크" })).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "링크 복사" }));
+        const input = await screen.findByRole<HTMLInputElement>("textbox", { name: "학생 응시 링크" });
+        expect(input).toHaveValue(url);
+        input.focus();
+        expect(input.selectionStart).toBe(0);
+        expect(input.selectionEnd).toBe(url.length);
+    });
+
+    it("restores initial access and blocks writes while a reopened dialog reloads its roster revision", async () => {
+        let resolveReload!: (value: typeof readyRoster) => void;
+        controls.loadRoster.mockReset()
+            .mockResolvedValueOnce(readyRoster)
+            .mockReturnValueOnce(new Promise(resolve => { resolveReload = resolve; }));
+        const config = { type: "group" as const, groupIds: [] };
+        const view = renderExistingExam(config);
+        const publicAccess = screen.getByRole("radio", { name: "전체 공개 (링크 공유)" });
+        await waitFor(() => expect(publicAccess).toBeEnabled());
+        fireEvent.click(publicAccess);
+        expect(publicAccess).toBeChecked();
+
+        view.rerender(existingExam(config, false));
+        view.rerender(existingExam(config));
+
+        const groupAccess = screen.getByRole("radio", { name: "특정 그룹만" });
+        expect(groupAccess).toBeChecked();
+        expect(groupAccess).toBeDisabled();
+        expect(screen.getByTestId("canonical-distribution-roster-loading")).toBeVisible();
+        await act(async () => { resolveReload(readyRoster); });
+        await waitFor(() => expect(groupAccess).toBeEnabled());
+    });
+
+    it("ignores an earlier dialog's roster completion after reopening with a fresh mutable revision", async () => {
+        let resolveStale!: (value: { remoteLoaded: boolean; remoteSynced: boolean; remoteError: string }) => void;
+        controls.loadRoster.mockReset()
+            .mockReturnValueOnce(new Promise(resolve => { resolveStale = resolve; }))
+            .mockResolvedValueOnce(readyRoster);
+        const config = { type: "group" as const, groupIds: [] };
+        const view = renderExistingExam(config);
+        view.rerender(existingExam(config, false));
+        view.rerender(existingExam(config));
+        const groupAccess = screen.getByRole("radio", { name: "특정 그룹만" });
+        await waitFor(() => expect(groupAccess).toBeEnabled());
+
+        await act(async () => {
+            resolveStale({ remoteLoaded: false, remoteSynced: false, remoteError: "stale offline response" });
+        });
+
+        expect(groupAccess).toBeEnabled();
+        expect(screen.queryByTestId("canonical-degraded-cache")).not.toBeInTheDocument();
+    });
+
     it("restarts assignment and invite metadata loads after degraded roster recovery", async () => {
         renderExistingExam({ type: "group", groupIds: ["group-1"] });
 

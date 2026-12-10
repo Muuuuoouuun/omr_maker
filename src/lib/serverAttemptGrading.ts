@@ -117,6 +117,21 @@ function sanitizeFocusLossEvents(values: FocusLossEvent[] | undefined): FocusLos
     return sanitized.length > 0 ? sanitized : undefined;
 }
 
+function validateGradingAnswers(questions: Exam["questions"], answers: Attempt["answers"]) {
+    const byId = new Map(questions.map(question => [question.id, question]));
+    if (!byId.size || byId.size !== questions.length) return { error: "no_allowed_questions" } as const;
+    const normalized: Record<number, number> = {};
+    for (const [key, answer] of Object.entries(answers || {})) {
+        const id = Number(key);
+        const question = byId.get(id);
+        if (!Number.isSafeInteger(id) || !question) return { error: "unexpected_question" } as const;
+        if (!Number.isInteger(answer) || answer < 1 || answer > questionChoiceCount(question)
+            || (Object.prototype.hasOwnProperty.call(normalized, id) && normalized[id] !== answer)) return { error: "invalid_answer" } as const;
+        normalized[id] = answer;
+    }
+    return { answers: normalized } as const;
+}
+
 export function gradeStudentAttemptOnServer(
     exam: Exam,
     ticket: StudentAttemptTicketClaims,
@@ -158,18 +173,9 @@ export function gradeStudentAttemptOnServer(
         return { ok: false, error: "no_allowed_questions" };
     }
 
-    const sanitizedAnswers: Record<number, number> = {};
-    for (const [rawQuestionId, rawAnswer] of Object.entries(submission.answers || {})) {
-        const questionId = Number(rawQuestionId);
-        if (!Number.isInteger(questionId) || !allowedQuestionIds.has(questionId)) {
-            return { ok: false, error: "unexpected_question" };
-        }
-        const question = activeQuestions.find(candidate => candidate.id === questionId);
-        if (!question || !Number.isInteger(rawAnswer) || rawAnswer < 1 || rawAnswer > questionChoiceCount(question)) {
-            return { ok: false, error: "invalid_answer" };
-        }
-        sanitizedAnswers[questionId] = rawAnswer;
-    }
+    const validated = validateGradingAnswers(activeQuestions, submission.answers);
+    if (validated.error) return { ok: false, error: validated.error };
+    const sanitizedAnswers = validated.answers;
 
     const graded = gradeAttempt(activeQuestions, sanitizedAnswers);
     const finishedAt = new Date(now).toISOString();
@@ -186,7 +192,7 @@ export function gradeStudentAttemptOnServer(
         organizationId: ticket.organizationId,
         classId: ticket.groupId,
         ...(assignmentId && assignmentRevision ? { assignmentId, assignmentRevision } : {}),
-        studentProfileId: ticket.identityType === "registered" ? ticket.studentId : undefined,
+        studentProfileId: ticket.identityType !== "guest" ? ticket.studentId : undefined,
         studentName: ticket.studentName,
         studentId: ticket.studentId,
         groupId: ticket.groupId,
@@ -283,27 +289,13 @@ export function gradeTeacherForcedAttemptOnServer(
         }
     }
 
-    if (activeQuestions.length === 0) return { ok: false, error: "no_allowed_questions" };
-    const activeById = new Map(activeQuestions.map(question => [question.id, question]));
-    for (const [rawQuestionId, rawAnswer] of Object.entries(attempt.answers || {})) {
-        const questionId = Number(rawQuestionId);
-        if (!Number.isInteger(questionId) || !activeById.has(questionId)) {
-            return { ok: false, error: "unexpected_question" };
-        }
-        const question = activeById.get(questionId);
-        if (
-            !question
-            || !Number.isInteger(rawAnswer)
-            || rawAnswer < 1
-            || rawAnswer > questionChoiceCount(question)
-        ) {
-            return { ok: false, error: "invalid_answer" };
-        }
-    }
-
-    const graded = gradeAttempt(activeQuestions, attempt.answers || {});
+    const validated = validateGradingAnswers(activeQuestions, attempt.answers);
+    if (validated.error) return { ok: false, error: validated.error };
+    const graded = gradeAttempt(activeQuestions, validated.answers);
     const completed: Attempt = {
         ...attempt,
+        answers: validated.answers,
+        classId: clean(attempt.classId) || clean(attempt.groupId) || undefined,
         status: "completed",
         finishedAt: new Date(finishMs).toISOString(),
         autoSubmitted: true,

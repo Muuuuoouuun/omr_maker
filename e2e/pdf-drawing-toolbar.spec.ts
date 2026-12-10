@@ -82,6 +82,36 @@ test.describe("PDF drawing toolbar + eraser 부분/획 toggle", () => {
         await expect(page.getByLabel("지우개")).toBeVisible({ timeout: 20000 });
     });
 
+    for (const tool of ["펜", "형광펜"]) {
+        test(`straight ink joins the endpoints, ignores a detour and supports undo and redo (${tool})`, async ({ page }) => {
+            const canvas = page.getByTestId("pdf-draw-overlay");
+            await expect(canvas).toHaveAttribute("data-pdf-ready", "true");
+            await page.getByRole("button", { name: tool, exact: true }).click();
+            const line = page.getByRole("button", { name: `직선 ${tool}` });
+            await line.click();
+            await expect(line).toHaveAttribute("aria-pressed", "true");
+            const rect = (await canvas.boundingBox())!;
+            const move = (x: number, y: number) => page.mouse.move(rect.x + rect.width * x, rect.y + rect.height * y);
+            await move(.16, .17);
+            await page.mouse.down();
+            await move(.24, .24);
+            await move(.32, .17);
+            await page.mouse.up();
+            const alphaAt = (y: number) => canvas.evaluate((node, fraction) => {
+                const c = node as HTMLCanvasElement;
+                return c.getContext("2d")!.getImageData(Math.round(c.width * .24), Math.round(c.height * fraction), 1, 1).data[3];
+            }, y);
+            await expect.poll(() => alphaAt(.17)).toBeGreaterThan(0);
+            expect(await alphaAt(.24)).toBe(0);
+            await page.getByRole("button", { name: "실행 취소", exact: true }).click();
+            await expect.poll(() => alphaAt(.17)).toBe(0);
+            await page.getByRole("button", { name: "다시 실행", exact: true }).click();
+            await expect.poll(() => alphaAt(.17)).toBeGreaterThan(0);
+            await line.click();
+            await expect(line).toHaveAttribute("aria-pressed", "false");
+        });
+    }
+
     test("renders selectable text across two pages before accepting drawings", async ({ page }) => {
         const overlay = page.getByTestId("pdf-draw-overlay");
         await expect(overlay).toHaveAttribute("data-pdf-ready", "true");

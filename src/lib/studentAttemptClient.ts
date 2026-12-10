@@ -7,6 +7,7 @@ import {
     examFromStudentAttemptReviewExam,
     studentTrustedOfficialReviewFromUnknown,
     type StudentTrustedOfficialReview,
+    type StudentReviewRecovery,
 } from "@/lib/studentAttemptHistoryContract";
 import {
     readLocalAttempts,
@@ -34,6 +35,7 @@ export interface StudentAttemptClientDetail {
     source: StudentAttemptDetailSource;
     retakeEligibleQuestionIds?: number[];
     trustedReview?: StudentTrustedOfficialReview;
+    recovery?: StudentReviewRecovery;
 }
 
 export function safeExamStubFromStudentAttempt(attempt: Attempt): Exam {
@@ -133,7 +135,7 @@ export async function loadStudentOfficialAttempt(
                 ? { retakeEligibleQuestionIds: [...result.detail.retakeEligibleQuestionIds] }
                 : {}),
             ...(trustedReview
-                ? { trustedReview }
+                ? { trustedReview, recovery: result.detail.recovery }
                 : {}),
         };
     }

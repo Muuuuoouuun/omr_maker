@@ -262,7 +262,8 @@ describe("effective workspace plan enforcement migration", () => {
         expect(productionBoundary).toContain("'statement_timeout=5s'");
         expect(productionBoundary).toContain("'lock_timeout=2s'");
         expect(productionBoundary).toMatch(/extensions\.digest\([\s\S]*phase-c-effective-plan-enforcement:202608080008/);
-        expect(productionBoundary).toContain("e51c72a08857729f474d1cdef45e96a9f28f5e2230f380e96b07495ecb1866cf");
+        // PostgreSQL 17 attestation after the retake continuation migration.
+        expect(productionBoundary).toContain("3c83faddf176a52992cb6d6acc4f1b317b406f470a1a599a6a14fc904950b47d");
         expect(productionBoundary).toContain("omr_save_exam_effective_worker_v3");
         expect(productionBoundary).toContain("omr_set_effective_plan_transaction_proof_v1");
         expect(productionBoundary).toContain("omr_claim_remote_asset_cleanup_v8_snapshot");
