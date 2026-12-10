@@ -1,3 +1,5 @@
+import { normalizeAnswerValue, parseQuestionNumber } from "@/lib/answerRecognitionTokens";
+export { normalizeAnswerValue } from "@/lib/answerRecognitionTokens";
 // Answer parsing utility using PDF text extraction and Gemini AI for OCR
 import { analyzeAnswerImages } from '@/app/actions/analyzeKey';
 import { safeAiAnswerErrorMessage, safeAiAnswerLogMeta } from '@/lib/aiAnswerSafety';
@@ -50,29 +52,6 @@ function safePageFailureMeta(error: unknown, pageNumber: number) {
     };
 }
 
-const ANSWER_MAP: Record<string, number> = {
-    A: 1,
-    B: 2,
-    C: 3,
-    D: 4,
-    E: 5,
-    "①": 1,
-    "②": 2,
-    "③": 3,
-    "④": 4,
-    "⑤": 5,
-    "가": 1,
-    "나": 2,
-    "다": 3,
-    "라": 4,
-    "마": 5,
-    "ㄱ": 1,
-    "ㄴ": 2,
-    "ㄷ": 3,
-    "ㄹ": 4,
-    "ㅁ": 5,
-};
-
 export async function parseAnswerKeyPdf(file: File): Promise<ParsedAnswer[]> {
     assertUsableAnswerPdf(file);
     const pdfjsLib = await loadPdfJs();
@@ -117,41 +96,6 @@ export async function parseAnswerKeyPdf(file: File): Promise<ParsedAnswer[]> {
     }
 }
 
-export function normalizeAnswerValue(value: unknown): number | null {
-    if (typeof value === "number") {
-        return Number.isInteger(value) && value >= 1 && value <= 5 ? value : null;
-    }
-    if (typeof value !== "string") return null;
-
-    const trimmed = value.trim();
-    if (!trimmed) return null;
-
-    const mapped = ANSWER_MAP[trimmed.toUpperCase()] ?? ANSWER_MAP[trimmed];
-    if (mapped) return mapped;
-
-    const numeric = trimmed.match(/[1-5](?=\s*번|\s*$|[^0-9])/);
-    if (numeric) return Number(numeric[0]);
-
-    // Last resort: only map an isolated single answer token (optionally with a
-    // trailing "번"). A substring scan would coerce placeholders like "N/A",
-    // "unknown answer", or "가답안 참조" into a confident numeric answer.
-    const stripped = trimmed.replace(/\s*번$/, "").trim();
-    if (stripped.length === 1) {
-        return ANSWER_MAP[stripped.toUpperCase()] ?? ANSWER_MAP[stripped] ?? null;
-    }
-
-    return null;
-}
-
-function parseNumberValue(value: unknown): number | null {
-    if (typeof value === "number") {
-        return Number.isFinite(value) && value > 0 ? Math.floor(value) : null;
-    }
-    if (typeof value !== "string") return null;
-    const match = value.match(/\d+/);
-    return match ? Number(match[0]) : null;
-}
-
 function addCandidate(
     candidates: Map<number, ParsedAnswer>,
     questionNum: number,
@@ -175,15 +119,18 @@ function addCandidate(
 }
 
 const HORIZONTAL_ANSWER_TABLE_PATTERN = new RegExp(
-    String.raw`(?:문항\s*번호|문항|번호)\s*[:：]?\s*([0-9번\s,|/·]+?)\s*(?:정답|답)\s*[:：]?\s*([A-Ea-e①-⑤가나다라마ㄱㄴㄷㄹㅁ1-5번\s,|/·]+?)(?=\s*(?:배점|점수|해설|문항\s*번호|문항|번호)|$)`,
+    String.raw`(?:문항\s*번호|문항|번호)\s*[:：]?\s*([0-9번\s,|/·]+?)\s*(?:정답|답)\s*[:：]?\s*([\s\S]*?)(?=(?:문항\s*번호|문항|번호)\s*[:：]?\s*\d|\s+\d{1,3}[.)]\s+(?=\S)|$)`,
     "g",
 );
 
-function answerTokensFromTable(value: string): number[] {
-    const tokens = value.match(/[A-Ea-e①-⑤가나다라마ㄱㄴㄷㄹㅁ]|(?<!\d)[1-5](?:\s*번)?(?!\d)/g) || [];
-    return tokens
-        .map(token => normalizeAnswerValue(token))
-        .filter((answer): answer is number => answer !== null);
+function answerTokensFromTable(value: string): (number | null)[] {
+    const [answerRow] = value.split(/배점|점수|해설/, 1);
+    const cells = answerRow.trim().replace(/\s+번/g, "번").split(/[\s,|/·]+/).filter(Boolean);
+    return cells.flatMap(cell => {
+        // PDF text runs can collapse adjacent circled or lettered choices.
+        if (/^[①-⑤A-E가나다라마ㄱㄴㄷㄹㅁ]{2,}$/i.test(cell)) return [...cell].map(normalizeAnswerValue);
+        return [normalizeAnswerValue(cell)];
+    });
 }
 
 /**
@@ -198,7 +145,7 @@ function extractHorizontalAnswerTables(text: string, candidates: Map<number, Par
 
     let match: RegExpExecArray | null;
     while ((match = HORIZONTAL_ANSWER_TABLE_PATTERN.exec(text)) !== null) {
-        const questionNumbers = (match[1].match(/\d{1,3}/g) || []).map(Number);
+        const questionNumbers = (match[1].match(/\d+/g) || []).map(Number);
         const answers = answerTokensFromTable(match[2]);
 
         if (questionNumbers.length < 2) continue;
@@ -206,7 +153,9 @@ function extractHorizontalAnswerTables(text: string, candidates: Map<number, Par
 
         // A shifted/missing cell is more dangerous than returning no result:
         // require exact column alignment and let the teacher use AI/manual review.
-        if (questionNumbers.length !== answers.length) continue;
+        if (questionNumbers.length !== answers.length || answers.some(answer => answer === null)
+            || questionNumbers.some(number => number < 1 || number > 999)
+            || new Set(questionNumbers).size !== questionNumbers.length) continue;
 
         questionNumbers.forEach((questionNum, index) => {
             addCandidate(candidates, questionNum, answers[index], 0.98, match?.[0] || "");
@@ -225,10 +174,11 @@ function extractHorizontalAnswerTables(text: string, candidates: Map<number, Par
 
 export function extractAnswersFromText(text: string): ParsedAnswer[] {
     const candidates = new Map<number, ParsedAnswer>();
-    const residualText = extractHorizontalAnswerTables(text, candidates);
+    const normalizedText = text.replace(/[！-～]/g, char => char.normalize("NFKC"));
+    const residualText = extractHorizontalAnswerTables(normalizedText, candidates);
     // The digit alternative is guarded with a negative lookahead so a decimal
     // fragment ("2.5점" → "5") or a two-digit run is not read as an answer.
-    const answerToken = String.raw`([A-Ea-e①-⑤가나다라마ㄱㄴㄷㄹㅁ]|[1-5](?:\s*번)?(?![0-9.점%]))`;
+    const answerToken = String.raw`((?:[A-Ea-e①-⑤가나다라마ㄱㄴㄷㄹㅁ]|[1-5])(?![.점%])(?:\s*번)?)(?![A-Za-z가-힣0-9])`;
 
     const patterns: Array<{ regex: RegExp; confidence: number }> = [
         {
@@ -273,16 +223,15 @@ export function normalizeGeminiAnswerRows(rows: unknown[]): ParsedAnswer[] {
     for (const row of rows) {
         if (!row || typeof row !== "object") continue;
         const item = row as Record<string, unknown>;
-        const questionNum = parseNumberValue(
+        const questionNum = parseQuestionNumber(
             item.questionNum ?? item.question ?? item.number ?? item.id ?? item.no ?? item.q,
         );
         const answer = normalizeAnswerValue(
             item.answer ?? item.correctAnswer ?? item.correct ?? item.value ?? item.val ?? item.choice,
         );
         const rawScore = item.score ?? item.points ?? item.point;
-        const score = rawScore === undefined || rawScore === null || rawScore === ""
-            ? undefined
-            : Number(rawScore);
+        const score = typeof rawScore === "number" || (typeof rawScore === "string" && /^\d+(?:\.\d+)?$/.test(rawScore.trim()))
+            ? Number(rawScore) : undefined;
         const confidence = typeof item.confidence === "number" && item.confidence >= 0 && item.confidence <= 1
             ? item.confidence
             : 0.95;
@@ -293,7 +242,7 @@ export function normalizeGeminiAnswerRows(rows: unknown[]): ParsedAnswer[] {
             answer,
             confidence,
             JSON.stringify(item),
-            Number.isFinite(score) ? score : undefined,
+            typeof score === "number" && Number.isFinite(score) && score >= 0 ? score : undefined,
         );
     }
 

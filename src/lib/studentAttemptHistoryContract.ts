@@ -337,7 +337,14 @@ export function studentTrustedOfficialReviewFromUnknown(value: unknown): Student
     }
 }
 
+export interface StudentReviewRecovery {
+    source?: { recoveredQuestionIds: number[]; unrecoveredQuestionIds: number[] };
+    retake?: { targetCount: number; recoveredCount: number; regressedCount: number; recoveryRate?: number };
+    sourceScorePercent?: number;
+}
+
 export interface StudentAttemptDetail {
+    recovery?: StudentReviewRecovery;
     attempt: StudentAttemptRecord;
     exam: StudentAttemptReviewExam;
     /** Server-validated archive pointer. It is absent from history list rows. */

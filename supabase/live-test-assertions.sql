@@ -156,7 +156,7 @@ begin
                'omr_student_credential_batch_receipts',
                'omr_kakao_candidate_reviews',
                'omr_kakao_dispatch_logs',
-               'omr_kakao_reminder_legacy_quarantine', 'omr_remediation_cases'
+               'omr_kakao_reminder_legacy_quarantine', 'omr_remediation_cases', 'omr_student_mistake_notes'
            )
            and (
                not has_table_privilege('service_role', relation.oid, 'SELECT')

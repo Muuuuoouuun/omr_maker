@@ -710,7 +710,7 @@ begin
         ('omr_pilot_plan_grants'), ('omr_pilot_member_provisions'), ('omr_demo_organizations'), ('omr_demo_provisions'), ('omr_student_credential_epochs'),
         ('omr_student_credential_batch_receipts'),
         ('omr_kakao_reminder_legacy_quarantine'),
-        ('omr_reminder_settings'), ('omr_reminder_contacts'), ('omr_reminder_deliveries'), ('omr_remediation_cases')
+        ('omr_reminder_settings'), ('omr_reminder_contacts'), ('omr_reminder_deliveries'), ('omr_remediation_cases'), ('omr_student_mistake_notes')
     ), actual(table_name, row_security, force_row_security) as (
         select relation.relname::text, relation.relrowsecurity, relation.relforcerowsecurity
           from pg_catalog.pg_class relation
@@ -733,6 +733,10 @@ begin
              where role_row.rolname = 'service_role' and role_row.rolbypassrls
         )
         and pg_catalog.has_schema_privilege('service_role', 'public', 'USAGE')
+        and pg_catalog.has_table_privilege('service_role', 'public.omr_student_mistake_notes', 'SELECT')
+        and pg_catalog.has_table_privilege('service_role', 'public.omr_student_mistake_notes', 'INSERT')
+        and pg_catalog.has_table_privilege('service_role', 'public.omr_student_mistake_notes', 'UPDATE')
+        and not pg_catalog.has_table_privilege('service_role', 'public.omr_student_mistake_notes', 'DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
         and pg_catalog.has_table_privilege('service_role', 'public.omr_remediation_cases', 'SELECT')
         and not pg_catalog.has_table_privilege('service_role', 'public.omr_remediation_cases', 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
         and not exists (
@@ -752,7 +756,7 @@ begin
                    'omr_remote_assets', 'omr_remote_asset_upload_intents',
                    'omr_remote_asset_cleanup_queue', 'omr_plan_usage',
                    'omr_plan_usage_reservations', 'omr_kakao_candidate_reviews',
-                   'omr_kakao_dispatch_logs', 'omr_kakao_reminder_legacy_quarantine', 'omr_remediation_cases'
+                   'omr_kakao_dispatch_logs', 'omr_kakao_reminder_legacy_quarantine', 'omr_remediation_cases', 'omr_student_mistake_notes'
                )
                and (
                    not pg_catalog.has_table_privilege('service_role', relation.oid, 'SELECT')
@@ -3544,6 +3548,11 @@ begin
 end $$;
 
 -- Remediation records and helpers stay server-only, including after rollback.
+alter table public.omr_student_mistake_notes enable row level security;
+alter table public.omr_student_mistake_notes force row level security;
+revoke all on table public.omr_student_mistake_notes from public, anon, authenticated, service_role;
+grant select, insert, update on table public.omr_student_mistake_notes to service_role;
+
 alter table public.omr_remediation_cases enable row level security;
 alter table public.omr_remediation_cases force row level security;
 revoke all on table public.omr_remediation_cases from public,anon,authenticated,service_role;

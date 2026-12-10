@@ -626,6 +626,24 @@ test.describe("Create page label memory", () => {
         await expect(dialog.getByText("sample-problem.pdf", { exact: true })).toBeVisible();
     });
 
+    test("parses a 20-row PDF answer key, accepts a teacher correction and applies the reviewed key", async ({ page }) => {
+        await page.goto("/create");
+        await (await revealAnswerImportTrigger(page)).click();
+        const dialog = page.getByRole("dialog", { name: "정답 PDF 불러오기" });
+        await dialog.locator('input[type="file"]').setInputFiles(path.join(process.cwd(), "e2e/fixtures/answer-key-20.pdf"));
+        for (let number = 1; number <= 20; number++) {
+            await expect(dialog.getByRole("combobox", { name: `문항 ${number} 정답`, exact: true }))
+                .toHaveValue(String((number - 1) % 5 + 1));
+        }
+        await dialog.getByRole("combobox", { name: "문항 1 정답", exact: true }).selectOption("4");
+        await dialog.getByRole("button", { name: "적용하기" }).click();
+        await expect(dialog).toHaveCount(0);
+        for (let number = 1; number <= 20; number++) {
+            const answer = number === 1 ? 4 : (number - 1) % 5 + 1;
+            await expect(page.getByRole("radio", { name: `문제 ${number}번 보기 ${answer}`, exact: true })).toBeChecked();
+        }
+    });
+
     test("dialog focus wraps and returns to the answer import trigger", async ({ page }) => {
         await page.goto("/create");
         const trigger = await revealAnswerImportTrigger(page);
