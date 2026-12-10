@@ -26,6 +26,7 @@ async function loadIsolatedConfig(load: () => Promise<{ default: PlaywrightTestC
     // has real credentials, and does not print or persist their values on failure.
     process.env = {
         NODE_ENV: "test",
+        OMR_DEV_PLAN: "academy",
         OMR_PRODUCTION_EXPECTED_BUILD: "synthetic-build-id",
         PLAYWRIGHT_PORT: "3195",
         PLAYWRIGHT_PRODUCTION_PORT: "3193",
@@ -77,7 +78,12 @@ describe("Playwright configuration report boundaries", () => {
         if (name === "development") {
             expect(result.baseURL).toBe("http://localhost:3195");
             expect(result.command).toContain("next dev");
-            expect(result.serverEnvironment).toMatchObject({ OMR_ISOLATED_E2E: "1", OMR_PLAN_DEV_SIMULATION: "1", OMR_DEV_PLAN: "free" });
+            expect(result.serverEnvironment).toMatchObject({ OMR_ISOLATED_E2E: "1", OMR_PLAN_DEV_SIMULATION: "1", OMR_DEV_PLAN: "", TEACHER_PLAN: "" });
+            const accounts = JSON.parse(result.serverEnvironment?.TEACHER_ACCOUNTS ?? "[]");
+            expect(accounts).toEqual([
+                expect.objectContaining({ organizationId: "default", plan: "free" }),
+                expect.objectContaining({ organizationId: "teacher_inkreview", plan: "pro" }),
+            ]);
         } else {
             expect(result.baseURL).toBe("http://localhost:3193");
             expect(result.command).toContain("npm run start");

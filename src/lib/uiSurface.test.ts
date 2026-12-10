@@ -11,7 +11,7 @@ import type { Attempt } from "@/types/omr";
 const rootDir = process.cwd();
 
 function readProjectFile(filePath: string): string {
-    return readFileSync(path.join(rootDir, filePath), "utf8");
+    return readFileSync(path.join(rootDir, filePath), "utf8").replace(/\r\n/g, "\n");
 }
 
 function loadGrowthAttemptContextHelper(): (
@@ -396,7 +396,7 @@ describe("service UI surface", () => {
         expect(pdfViewer).toContain("if (e.pointerType === 'touch' && !fingerDrawingEnabled) return false");
         expect(pdfViewer).toContain("setDrawingMode('pen')");
         expect(pdfViewer).toContain("pointerEvents: canEditDrawing ? 'auto' : 'none'");
-        expect(pdfViewer).toContain("touchAction: fingerDrawingEnabled && drawingMode !== 'click' ? 'none' : 'pan-x pan-y pinch-zoom'");
+        expect(pdfViewer).toContain("touchAction: zoneSelecting || (fingerDrawingEnabled && drawingMode !== 'click') ? 'none' : 'pan-x pan-y pinch-zoom'");
     });
 
     it("keeps student handwriting visible as question-linked OMR status while solving", () => {
@@ -2052,8 +2052,11 @@ describe("service UI surface", () => {
         expect(examAnalytics).toContain("[...input.questionResults]");
         expect(examAnalytics).toContain("left.questionNumber - right.questionNumber");
         expect(examAnalytics).not.toContain("new Map(student.questionResults.map");
-        expect(teacherExam).toContain("const gradingResolution = resolveAttemptGrading(exam, attempt)");
-        expect(teacherExam).toContain("const counts = gradingResolution.questionResults.reduce");
+        const teacherSummary = readProjectFile("src/lib/teacherQuestionRoster.ts");
+        expect(teacherExam).toContain("summarizeTeacherAttempt(exam, attempt)");
+        expect(teacherSummary).toContain('grading?.source === "canonical_submission"');
+        expect(teacherSummary).toContain("const rows = canonical?.questionResults ?? []");
+        expect(teacherSummary).toContain("resolveAttemptScore(attempt)");
         expect(studentAnalytics).toContain("const gradingResolution = !requiresCanonicalSnapshot && exam && localRuntime");
         expect(studentAnalytics).toContain("localRuntime.resolveAttemptGrading(exam, attempt)");
         expect(studentAnalytics).toContain("canonicalStudentRowsByAttemptId.get(attempt.id)");

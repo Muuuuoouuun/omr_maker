@@ -233,6 +233,6 @@ export async function analyzeAnswerImages(
             imageCount: validatedImageParts.length || (Array.isArray(imageParts) ? imageParts.length : 0),
             providerCallCount,
         }));
-        throw new Error(safeAiAnswerErrorMessage(error));
+        return { error: safeAiAnswerErrorMessage(error) };
     }
 }

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
-import { continueSolveEntryIfPresent, loginAsTeacher, resetBrowserState } from "./helpers";
+import { continueSolveEntryIfPresent, loginAsTeacher, resetBrowserState, revealCreateSetting } from "./helpers";
 import { registerCanonicalRemoteFixture } from "./fixtures/canonical-remote-fixture";
 import { parseCsvRows } from "../src/lib/csv";
 import { formatKoreanDate } from "../src/lib/pure";
@@ -976,9 +976,7 @@ test.describe("Teacher and student full journey", () => {
         });
 
         const examTitleInput = page.getByLabel("시험 제목");
-        if (!(await examTitleInput.isVisible().catch(() => false))) {
-            await page.getByRole("tab", { name: /^설정/ }).click();
-        }
+        await revealCreateSetting(page, examTitleInput);
         await expect(examTitleInput).toBeVisible();
         await page.getByLabel("문항 수 직접 입력").fill(String(CREATED_ANSWER_KEY.length));
         await page.getByLabel("문항 수 직접 입력").press("Enter");

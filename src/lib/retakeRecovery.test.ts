@@ -21,7 +21,7 @@ const EXAM: Exam = {
     ],
 };
 
-function attempt(partial: Partial<Attempt>): Attempt {
+function attempt(partial: Partial<Attempt>, exam = EXAM): Attempt {
     const candidate: Attempt = {
         id: "a1",
         examId: "e1",
@@ -36,7 +36,7 @@ function attempt(partial: Partial<Attempt>): Attempt {
         status: "completed",
         ...partial,
     };
-    const questionResults = buildQuestionResults(EXAM, candidate);
+    const questionResults = buildQuestionResults(exam, candidate);
     const scoreSummary = summarizeQuestionResults(questionResults);
     const canonical = {
         ...candidate,
@@ -150,6 +150,16 @@ describe("retake recovery", () => {
             retakeCount: 1,
             recoveredQuestionIds: [2],
             unrecoveredQuestionIds: [3, 4],
+        });
+    });
+
+    it.each([{ answer: 4 }, { score: 2.5 }, { number: 8 }])("excludes changed grading definitions from both recovery views (%j)", change => {
+        const exam = { ...EXAM, questions: EXAM.questions.map(q => q.id === 2 ? { ...q, ...change } : q) };
+        const retake = attempt({ id: "changed", answers: { 2: exam.questions[1].answer! },
+            retake: { sourceAttemptId: SOURCE.id, questionIds: [2], mode: "wrong", createdAt: "x" } }, exam);
+        expect(buildAttemptRetakeRecovery(EXAM, retake, SOURCE)).toBeNull();
+        expect(buildSourceAttemptRecovery(EXAM, SOURCE, [retake])).toEqual({
+            retakeCount: 0, recoveredQuestionIds: [], unrecoveredQuestionIds: [2, 3, 4],
         });
     });
 

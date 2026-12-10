@@ -14,7 +14,7 @@ describe("student official attempt read surface", () => {
         expect(action).not.toContain("parseSignedStudentSessionCookie");
         expect(action).toContain("isSameOriginServerActionRequest");
         expect(action).toContain("listStudentAttemptsWithGateway(context.client, context.session)");
-        expect(action).toContain("loadStudentAttemptWithGateway(context.client, attemptId, context.session)");
+        expect(action).toContain("loadStudentAttemptWithGateway(context.client, attemptId, context.session,");
         expect(action).not.toContain("organizationId: string");
         expect(action).not.toContain("studentId: string");
     });
