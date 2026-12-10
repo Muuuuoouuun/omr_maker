@@ -354,9 +354,10 @@ export default function AnswerImportModal({
                                     >
                                         <div style={{ fontSize: '0.8rem', color: 'var(--muted)', marginBottom: '0.2rem' }}>
                                             문항 {item.questionNum}
-                                            {item.score && <span style={{ color: '#10b981', marginLeft: '4px' }}>({item.score}점)</span>}
+                                            {item.score !== undefined && <span style={{ color: '#10b981', marginLeft: '4px' }}>({item.score}점)</span>}
                                         </div>
                                         <select
+                                            aria-label={`문항 ${item.questionNum} 정답`}
                                             value={item.answer}
                                             onChange={(e) => handleAnswerChange(idx, e.target.value)}
                                             style={{ padding: '0.2rem', borderRadius: '4px', border: '1px solid #ccc', fontWeight: 'bold' }}

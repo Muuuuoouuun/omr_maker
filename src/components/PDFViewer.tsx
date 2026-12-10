@@ -242,6 +242,8 @@ export default function PDFViewer({
     const [drawingMode, setDrawingMode] = useState<DrawingMode>('click');
     const [penColor, setPenColor] = useState('#111827'); // Default Black
     const [highlighterColor, setHighlighterColor] = useState(HIGHLIGHTER_COLORS[0]);
+    const [straightTools, setStraightTools] = useState({ pen: false, highlighter: false });
+    const straightStrokeRef = useRef(false);
     const [penWidth, setPenWidth] = useState(2);
     const [highlighterWidth, setHighlighterWidth] = useState(12);
     const [eraserWidth, setEraserWidth] = useState(22);
@@ -971,6 +973,7 @@ export default function PDFViewer({
         isDrawingRef.current = true;
         const pointerDrawingMode = drawingModeForPointer(e);
         activeDrawingModeRef.current = pointerDrawingMode;
+        straightStrokeRef.current = (pointerDrawingMode === 'pen' || pointerDrawingMode === 'highlighter') && straightTools[pointerDrawingMode];
         // NOTE: the click→pen toolbar switch is deferred to stopDrawing — a
         // setState here re-rendered (and flipped the canvas's touch-action)
         // during the first pen stroke, causing visible first-stroke jank.
@@ -1030,6 +1033,7 @@ export default function PDFViewer({
                 : rawPos;
             const last = path[path.length - 1];
             if (last && Math.hypot(pos.x - last.x, pos.y - last.y) < MIN_POINT_DISTANCE) continue;
+            if (straightStrokeRef.current) path.length = 1;
             path.push(pos);
             appended = true;
 
@@ -1085,6 +1089,14 @@ export default function PDFViewer({
         if (activeStrokePageRef.current !== pageNumber) {
             if (e) cancelDrawing(e);
             return;
+        }
+        if (e && straightStrokeRef.current && currentPathRef.current.length) {
+            const start = currentPathRef.current[0];
+            const end: DrawPoint = getPos(e);
+            const last = currentPathRef.current[currentPathRef.current.length - 1];
+            if (last.p !== undefined) end.p = last.p;
+            currentPathRef.current = Math.hypot(start.x - end.x, start.y - end.y) < MIN_POINT_DISTANCE
+                ? [start] : [start, end];
         }
         e?.preventDefault();
         discardPaintFrame();
@@ -1319,6 +1331,15 @@ export default function PDFViewer({
         onRenderError?.(error);
     };
 
+    const straightToggle = (drawingMode === "pen" || drawingMode === "highlighter") && (
+        <button type="button" className={`pdf-tool-button ${straightTools[drawingMode] ? "active" : ""}`}
+            aria-label={drawingMode === "pen" ? "직선 펜" : "직선 형광펜"} aria-pressed={straightTools[drawingMode]}
+            title="시작점과 끝점을 직선으로 연결"
+            onClick={() => setStraightTools(previous => ({ ...previous, [drawingMode]: !previous[drawingMode] }))}>
+            직선
+        </button>
+    );
+
     const drawingTools = canEditDrawing ? (
         <div className="pdf-viewer-drawing-tools">
             <div className="pdf-tool-group" role="toolbar" aria-label="PDF 필기 도구">
@@ -1331,6 +1352,7 @@ export default function PDFViewer({
                 <button
                     type="button"
                     className={`pdf-tool-button ${drawingMode === 'click' ? 'active' : ''}`}
+                    aria-pressed={drawingMode === 'click'}
                     onClick={() => setDrawingMode('click')}
                     title="선택 (V)"
                     aria-label="선택"
@@ -1340,6 +1362,7 @@ export default function PDFViewer({
                 <button
                     type="button"
                     className={`pdf-tool-button has-color ${drawingMode === 'pen' ? 'active' : ''}`}
+                    aria-pressed={drawingMode === 'pen'}
                     onClick={() => setDrawingMode('pen')}
                     title="펜 (P)"
                     aria-label="펜"
@@ -1350,6 +1373,7 @@ export default function PDFViewer({
                 <button
                     type="button"
                     className={`pdf-tool-button has-color ${drawingMode === 'highlighter' ? 'active' : ''}`}
+                    aria-pressed={drawingMode === 'highlighter'}
                     onClick={() => setDrawingMode('highlighter')}
                     title="형광펜 (H)"
                     aria-label="형광펜"
@@ -1360,6 +1384,7 @@ export default function PDFViewer({
                 <button
                     type="button"
                     className={`pdf-tool-button ${drawingMode === 'eraser' ? 'active' : ''}`}
+                    aria-pressed={drawingMode === 'eraser'}
                     onClick={() => setDrawingMode('eraser')}
                     title="지우개 (E)"
                     aria-label="지우개"
@@ -1412,6 +1437,7 @@ export default function PDFViewer({
 
             {drawingMode === 'pen' && (
                 <div className="pdf-pen-group" role="group" aria-label="펜 옵션">
+                    {straightToggle}
                     <div className="pdf-color-swatches" aria-label="펜 색상">
                         {PEN_COLORS.map(color => (
                             <button
@@ -1459,6 +1485,7 @@ export default function PDFViewer({
 
             {drawingMode === 'highlighter' && (
                 <div className="pdf-pen-group" role="group" aria-label="형광펜 옵션">
+                    {straightToggle}
                     <div className="pdf-color-swatches" aria-label="형광펜 색상">
                         {HIGHLIGHTER_COLORS.map((color, idx) => (
                             <button

@@ -30,7 +30,7 @@ import {
 } from "@/lib/omrPersistence";
 import { askAttemptQuestion, loadMyAttemptHandwriting, submitAttempt } from "@/app/actions/studentExam";
 import { loadStudentOfficialAttempt } from "@/lib/studentAttemptClient";
-import type { StudentTrustedOfficialReview } from "@/lib/studentAttemptHistoryContract";
+import type { StudentReviewRecovery, StudentTrustedOfficialReview } from "@/lib/studentAttemptHistoryContract";
 import { studentQuestionsByQuestionId, upsertStudentQuestion } from "@/lib/studentQuestions";
 import {
     flushPendingStudentQuestions,
@@ -451,6 +451,7 @@ export default function ReviewPage() {
     const [attempt, setAttempt] = useState<Attempt | null>(null);
     const [attemptSource, setAttemptSource] = useState<ReviewAttemptSource>(null);
     const [serverRetakeEligibleQuestionIds, setServerRetakeEligibleQuestionIds] = useState<number[]>([]);
+    const [serverRecovery, setServerRecovery] = useState<StudentReviewRecovery>();
     const [trustedReview, setTrustedReview] = useState<StudentTrustedOfficialReview | null>(null);
     const [exam, setExam] = useState<Exam | null>(null);
     const [submissionReceipt, setSubmissionReceipt] = useState<SubmissionReceipt | null>(null);
@@ -559,6 +560,8 @@ export default function ReviewPage() {
                 attemptRef.current = found;
                 setAttempt(found);
                 setAttemptSource(detail.source);
+                setSourceAttempt(null);
+                setServerRecovery(detail.source === "server" ? detail.recovery : undefined);
                 setTrustedReview(detail.source === "server" ? detail.trustedReview || null : null);
                 setServerRetakeEligibleQuestionIds(detail.source === "server"
                     ? detail.retakeEligibleQuestionIds || []
@@ -673,16 +676,11 @@ export default function ReviewPage() {
                 // compare against it. Pseudo sources ("exam:...", "student:...")
                 // and self-references are skipped.
                 const sourceId = found.retake?.sourceAttemptId;
-                if (sourceId && !sourceId.includes(":") && sourceId !== found.id) {
+                if (detail.source === "local" && sourceId && !sourceId.includes(":") && sourceId !== found.id) {
                     const sourceResult = await loadStudentOfficialAttempt(sourceId, session);
                     if (!cancelled && sourceResult) {
                         const src = sourceResult.attempt;
-                        if (sourceResult.source === "server") {
-                            setSourceAttempt(src);
-                        } else {
-                            const session = getSession();
-                            if (session && attemptBelongsToSession(src, session)) setSourceAttempt(src);
-                        }
+                        if (sourceResult.source === "local" && attemptBelongsToSession(src, session)) setSourceAttempt(src);
                     }
                 }
             } else if (!cancelled) {
@@ -841,18 +839,18 @@ export default function ReviewPage() {
     const weaknessGroups = reviewModel.weaknessGroups;
     const recommendationGroups = reviewModel.recommendations;
     const behaviorSummary = reviewModel.behavior;
-    const retakeRecovery = attempt.retake && sourceAttempt
+    const retakeRecovery = attemptSource === "server" ? serverRecovery?.retake : attempt.retake && sourceAttempt
         ? buildAttemptRetakeRecovery(exam, attempt, sourceAttempt)
         : null;
     // Original-attempt view: misses that a later retake of THIS attempt fixed.
-    const sourceRecovery = !attempt.retake
+    const sourceRecovery = attemptSource === "server" ? serverRecovery?.source : !attempt.retake
         ? buildSourceAttemptRecovery(exam, attempt, readLocalAttempts())
         : null;
     const recoveredQuestionIdSet = new Set(sourceRecovery?.recoveredQuestionIds || []);
     const allReviewQuestionIds = reviewQuestions.map(question => question.id);
     // Source score over the SAME scoped question set, so the two percentages compare 1:1.
-    const sourceScoreSummary = retakeRecovery && sourceAttempt
-        ? summarizeCanonicalQuestionSubset(exam, sourceAttempt, allReviewQuestionIds)
+    const sourceScorePercent = attemptSource === "server" ? serverRecovery?.sourceScorePercent : retakeRecovery && sourceAttempt
+        ? summarizeCanonicalQuestionSubset(exam, sourceAttempt, allReviewQuestionIds)?.scorePercent
         : null;
     const timingByQuestionId = new Map((attempt.questionTimings || []).map(timing => [timing.questionId, timing]));
     const questionNumberById = new Map(reviewQuestions.map(question => [question.id, question.number]));
@@ -1159,9 +1157,12 @@ export default function ReviewPage() {
                                 />
                             </div>
                             <GradingEvidenceNote source={gradingResolution.source} />
+                            {attemptSource === "server" && wrongAndUnansweredCount > 0 && <Link className="btn btn-secondary"
+                                href={`/student/notebook/${encodeURIComponent(attempt.id)}`}>나의 오답노트 · Pro</Link>}
                             <div className="student-review-pill-row">
                                 {attempt.handwritingArchived && (
-                                    <MetaChip tone="primary">필기 보관 {attempt.questionDrawings?.length || attempt.drawingPageCount || 0}문항</MetaChip>
+                                    <MetaChip tone="primary">필기 보관{attempt.questionDrawings?.length ? ` ${attempt.questionDrawings.length}문항`
+                                        : attempt.drawingPageCount ? ` ${attempt.drawingPageCount}페이지` : ""}</MetaChip>
                                 )}
                                 {attempt.retake && (
                                     <MetaChip tone="teal">재시험 {attempt.retake.questionIds.length}문항</MetaChip>
@@ -1587,8 +1588,8 @@ export default function ReviewPage() {
                                     />
                                     <MiniStat
                                         label="재시험 범위 점수"
-                                        value={sourceScoreSummary
-                                            ? `${sourceScoreSummary.scorePercent}% → ${scoreSummary.scorePercent}%`
+                                        value={sourceScorePercent != null
+                                            ? `${sourceScorePercent}% → ${scoreSummary.scorePercent}%`
                                             : "-"}
                                         color="var(--foreground)"
                                     />

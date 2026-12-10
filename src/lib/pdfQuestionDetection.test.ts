@@ -32,6 +32,19 @@ describe("pdf question detection", () => {
         expect(detected.get(1)?.y).toBeLessThan(0.14);
     });
 
+    it("maps Korean and bracketed headings while ignoring student and out-of-scope numbers", () => {
+        const detected = detectQuestionLocationsFromText([
+            { str: "제 １２번 문제. 옳은 것을 고르시오.", x: 0.08, y: 0.23 },
+            { str: "문항 １３ 다음 글을 읽으시오.", x: 0.54, y: 0.30 },
+            { str: "［１４］ 지문을 읽고 답하시오.", x: 0.08, y: 0.60 },
+            { str: "15번 학생 출석", x: 0.08, y: 0.70 },
+            { str: "문항 16 다음 글을 읽으시오.", x: 0.08, y: 0.76 },
+        ], [12, 13, 14, 15]);
+        expect([...detected.keys()].sort()).toEqual([12, 13, 14]);
+        expect(detected.get(13)).toMatchObject({ x: 0.54 });
+        expect(detected.get(13)?.y).toBeCloseTo(0.285);
+    });
+
     it("detects a bare number when it starts a question line with text after it", () => {
         const items: PdfTextLocatorItem[] = [
             { str: "6", x: 0.09, y: 0.16 },

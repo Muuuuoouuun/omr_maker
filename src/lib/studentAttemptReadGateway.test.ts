@@ -198,6 +198,34 @@ function mockClient(options: {
 }
 
 describe("student attempt read gateway", () => {
+    it("restores premium retake comparisons from the signed owner's submitted rows on a fresh device", async () => {
+        const start = "2026-07-15T01:00:00.000Z";
+        const end = "2026-07-15T02:00:00.000Z";
+        const source = buildServerAttempt({
+            examId: exam.id, submissionId: "s", answers: { 1: 2, 2: 1 }, startedAt: start,
+        }, exam, session, "source", end);
+        const retake = buildServerAttempt({
+            examId: exam.id, submissionId: "r", answers: { 1: 3 }, startedAt: end,
+            retake: { mode: "wrong", questionIds: [1], sourceAttemptId: source.id, createdAt: end },
+        }, exam, session, "retake", "2026-07-15T02:05:00.000Z");
+        const forRetake = mockClient({ singleAttempt: attemptToSupabaseRow(retake), attemptRows: [attemptListRow(source)] });
+        const redoDetail = await loadStudentAttemptWithGateway(forRetake.client, retake.id, session, async () => true);
+        expect(redoDetail).toMatchObject({ status: "loaded", detail: { recovery: {
+            sourceScorePercent: 0, retake: { targetCount: 1, recoveredCount: 1, recoveryRate: 100 },
+        } } });
+        expect(forRetake.calls.at(-1)?.filters).toEqual(expect.arrayContaining([
+            ["organization_id", session.organizationId], ["student_profile_id", session.studentId], ["student_id", session.studentId],
+            ["status", "completed"], ["exam_id", exam.id], ["id", source.id],
+        ]));
+        const forSource = mockClient({ singleAttempt: attemptToSupabaseRow(source), attemptRows: [attemptListRow(retake)] });
+        const original = await loadStudentAttemptWithGateway(forSource.client, source.id, session, async () => true);
+        expect(original).toMatchObject({ detail: { recovery: { source: { recoveredQuestionIds: [1], unrecoveredQuestionIds: [] } } } });
+        expect(forSource.calls.at(-1)?.filters).toContainEqual(["retake_source_attempt_id", source.id]);
+        const free = await loadStudentAttemptWithGateway(forRetake.client, retake.id, session, async () => false);
+        expect(free.status === "loaded" && free.detail.recovery).toBeUndefined();
+        expect(forRetake.calls.filter(call => call.mode === "list")).toHaveLength(1);
+    });
+
     function sealedPostgresListRow(startedAt = "2026-07-14T00:00:00.123456+00:00", finishedAt = "2026-07-14T00:10:00.123Z") {
         const completed = buildServerAttempt({
             examId: exam.id,

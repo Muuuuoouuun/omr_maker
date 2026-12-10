@@ -50,14 +50,15 @@ function manifestFixture() {
 }
 
 describe("backup and restore manifest core", () => {
-    it("keeps the exact sorted 50-table backup allowlist aligned with baseline plus migrations", () => {
+    it("keeps the exact sorted 51-table backup allowlist aligned with baseline plus migrations", () => {
         const discoveredTables = loadRepositoryCanonicalTables({ rootDir: process.cwd() });
 
-        expect(discoveredTables).toHaveLength(50);
+        expect(discoveredTables).toHaveLength(51);
         expect(discoveredTables).toEqual([...discoveredTables].sort());
         expect(new Set(discoveredTables).size).toBe(discoveredTables.length);
-        expect(CANONICAL_BACKUP_TABLES).toHaveLength(50);
+        expect(CANONICAL_BACKUP_TABLES).toHaveLength(51);
         expect(CANONICAL_BACKUP_TABLES).toContain("omr_remediation_cases");
+        expect(CANONICAL_BACKUP_TABLES).toContain("omr_student_mistake_notes");
         expect(CANONICAL_BACKUP_TABLES).toEqual(discoveredTables);
         expect(CANONICAL_BACKUP_TABLES).toContain("omr_operational_job_status");
         expect(CANONICAL_BACKUP_TABLES).toContain("omr_pilot_plan_grants");
@@ -396,7 +397,7 @@ describe("backup and restore manifest core", () => {
             createdAt: manifest.createdAt,
             gitCommit: manifest.gitCommit,
             sourceProjectRefHash: SHA_A,
-            databaseTableCount: 50,
+            databaseTableCount: 51,
             databaseRowCount: 0,
             storageBucket: REMOTE_ASSET_BUCKET,
             storageObjectCount: 1,

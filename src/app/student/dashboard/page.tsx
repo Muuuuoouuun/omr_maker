@@ -912,7 +912,10 @@ function StudentDashboardTaskFlow({
             <nav className="student-dashboard-quick-links" aria-label="학습 바로가기">
                 <Link href="/student/history" className="btn btn-secondary">지난 기록 보기 →</Link>
                 {user.identityType === "registered" && (
-                    <Link href="/student/remediation" className="btn btn-secondary">선생님이 배정한 오답 보강 →</Link>
+                    <>
+                        <Link href="/student/notebook" className="btn btn-secondary">나의 오답노트 · Pro</Link>
+                        <Link href="/student/remediation" className="btn btn-secondary">선생님이 배정한 오답 보강 →</Link>
+                    </>
                 )}
             </nav>
         </div>

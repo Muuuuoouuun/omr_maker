@@ -1,4 +1,4 @@
-import type { Attempt, Exam, RetakeMetadata } from "@/types/omr";
+import type { Attempt, Exam, QuestionResult, RetakeMetadata } from "@/types/omr";
 import { resolveAttemptGrading } from "@/lib/premiumAnalytics";
 
 /**
@@ -56,6 +56,12 @@ function attemptOwnerKey(attempt: Attempt): string {
     return "";
 }
 
+function comparableGrades(first?: QuestionResult, next?: QuestionResult): boolean {
+    return !!first && !!next && first.status !== "ungraded" && next.status !== "ungraded"
+        && first.correctAnswer === next.correctAnswer && first.score === next.score
+        && first.questionNumber === next.questionNumber && first.canonicalQuestionId === next.canonicalQuestionId;
+}
+
 export function buildAttemptRetakeRecovery(
     exam: Exam,
     retakeAttempt: Attempt,
@@ -68,6 +74,7 @@ export function buildAttemptRetakeRecovery(
     // Guard against a sourceAttemptId that (via id collision or a crafted
     // payload) points at a DIFFERENT student's attempt — recovery must compare
     // the same person to themselves. Skip only when both owners are known and differ.
+    if (sourceAttempt.organizationId && retakeAttempt.organizationId && sourceAttempt.organizationId !== retakeAttempt.organizationId) return null;
     const retakeOwner = attemptOwnerKey(retakeAttempt);
     const sourceOwner = attemptOwnerKey(sourceAttempt);
     if (retakeOwner && sourceOwner && retakeOwner !== sourceOwner) return null;
@@ -80,7 +87,7 @@ export function buildAttemptRetakeRecovery(
     const scopedIds = [...new Set(retake.questionIds)];
     if (
         scopedIds.length === 0
-        || scopedIds.some(questionId => !sourceById.has(questionId) || !retakeById.has(questionId))
+        || scopedIds.some(questionId => !comparableGrades(sourceById.get(questionId), retakeById.get(questionId)))
     ) return null;
 
     let targetCount = 0;
@@ -164,6 +171,7 @@ export function buildSourceAttemptRecovery(
     const retakes = candidateAttempts.filter(candidate => {
         if (!candidate.retake || candidate.retake.sourceAttemptId !== sourceAttempt.id) return false;
         if (candidate.id === sourceAttempt.id || candidate.examId !== sourceAttempt.examId) return false;
+        if (candidate.organizationId && sourceAttempt.organizationId && candidate.organizationId !== sourceAttempt.organizationId) return false;
         const owner = attemptOwnerKey(candidate);
         return !(owner && sourceOwner && owner !== sourceOwner);
     });
@@ -171,18 +179,21 @@ export function buildSourceAttemptRecovery(
     const missedIds = sourceGrading.questionResults
         .filter(result => isMissed(result.status))
         .map(result => result.questionId);
-    if (retakes.length === 0 || missedIds.length === 0) {
+    if (retakes.length === 0) {
         return { retakeCount: retakes.length, recoveredQuestionIds: [], unrecoveredQuestionIds: missedIds };
     }
 
+    const sourceById = new Map(sourceGrading.questionResults.map(row => [row.questionId, row]));
     const recovered = new Set<number>();
     let canonicalRetakeCount = 0;
     for (const retakeAttempt of retakes) {
         const retakeGrading = resolveAttemptGrading(exam, retakeAttempt);
         if (retakeGrading.source !== "canonical_submission") continue;
-        canonicalRetakeCount += 1;
+
         const scopedIds = new Set(retakeAttempt.retake?.questionIds || []);
         const retakeById = new Map(retakeGrading.questionResults.map(r => [r.questionId, r]));
+        if (!scopedIds.size || [...scopedIds].some(id => !comparableGrades(sourceById.get(id), retakeById.get(id)))) continue;
+        canonicalRetakeCount += 1;
         for (const id of missedIds) {
             if (!scopedIds.has(id)) continue;
             if (isCorrect(retakeById.get(id)?.status)) recovered.add(id);

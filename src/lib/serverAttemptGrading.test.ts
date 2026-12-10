@@ -109,6 +109,21 @@ describe("server attempt grading", () => {
         },
     );
 
+    it("grades legacy numeric answer keys consistently for student and teacher submissions", () => {
+        const oldAnswers = { "01": 3 };
+        const student = gradeStudentAttemptOnServer(exam, ticket, { ticket: "signed", answers: oldAnswers }, 2_000);
+        expect(student).toMatchObject({ ok: true, receipt: { score: 5, unansweredCount: 1 } });
+        if (!student.ok) throw new Error("Expected grading");
+        const draft: Attempt = { ...student.attempt, status: "in_progress", answers: oldAnswers };
+        const forced = gradeTeacherForcedAttemptOnServer(exam, draft, student.attempt.finishedAt);
+        expect(forced).toMatchObject({ ok: true, attempt: { answers: { 1: 3 }, score: 5, questionResults: student.attempt.questionResults } });
+        const ambiguous = { ...oldAnswers, 1: 2 };
+        expect(gradeStudentAttemptOnServer(exam, ticket, { ticket: "signed", answers: ambiguous }, 2_000))
+            .toEqual({ ok: false, error: "invalid_answer" });
+        expect(gradeTeacherForcedAttemptOnServer(exam, { ...draft, answers: ambiguous }, new Date(3_000).toISOString()))
+            .toEqual({ ok: false, error: "invalid_answer" });
+    });
+
     it("derives the official score and result rows only from the canonical exam", () => {
         const result = gradeStudentAttemptOnServer(exam, ticket, {
             ticket: "signed-ticket",

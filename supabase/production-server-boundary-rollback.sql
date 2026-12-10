@@ -128,6 +128,11 @@ grant all on all sequences in schema public to service_role;
 grant all on all functions in schema public to service_role;
 
 -- Remediation records and helpers stay server-only, including after rollback.
+alter table public.omr_student_mistake_notes enable row level security;
+alter table public.omr_student_mistake_notes force row level security;
+revoke all on table public.omr_student_mistake_notes from public, anon, authenticated, service_role;
+grant select, insert, update on table public.omr_student_mistake_notes to service_role;
+
 alter table public.omr_remediation_cases force row level security;
 revoke all on table public.omr_remediation_cases from public,anon,authenticated,service_role;
 grant select on table public.omr_remediation_cases to service_role;

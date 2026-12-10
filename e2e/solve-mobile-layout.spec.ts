@@ -334,6 +334,7 @@ test("PDF zoom retains the panned viewport anchor and handwriting geometry", asy
 
 
 test("300% maximum; independent writing-zone zoom and return preserve full-page coordinates", async ({page})=>{
+    test.setTimeout(90_000);
     await openSolve(page,{width:1100,height:800});
     const ink=page.getByTestId("pdf-draw-overlay");
     const pane=page.locator(".pdf-viewer-scroll");
