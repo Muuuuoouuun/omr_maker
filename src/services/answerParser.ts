@@ -318,18 +318,12 @@ export async function parseAnswerKeyWithGemini(
 
     if (images.length === 0) throw new Error("정답 PDF 이미지를 준비하지 못했습니다.");
 
-    try {
-        const aiResults = await analyzeAnswerImages(images, geminiApiKey, options);
-
-        if (!Array.isArray(aiResults)) {
-            throw new Error("AI response is not an array");
-        }
-
-        return normalizeGeminiAnswerRows(aiResults);
-    } catch (e: unknown) {
+    const aiResults = await analyzeAnswerImages(images, geminiApiKey, options).catch((e: unknown) => {
         console.warn("AI answer parsing failed", safeAiAnswerLogMeta(e, {
             pageCount: images.length,
         }));
-        throw new Error(`AI 인식 실패: ${safeAiAnswerErrorMessage(e)}`);
-    }
+        return { error: safeAiAnswerErrorMessage(e) };
+    });
+    if (!Array.isArray(aiResults)) throw new Error(aiResults.error);
+    return normalizeGeminiAnswerRows(aiResults);
 }

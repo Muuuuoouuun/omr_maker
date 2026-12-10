@@ -92,4 +92,18 @@ describe("AI answer safety", () => {
         );
         expect(safeAiAnswerLogMeta(timeoutError)).toMatchObject({ category: "timeout" });
     });
+
+    it.each([
+        [402, "billing", false],
+        [429, "quota", false],
+        [404, "unknown", true],
+        [503, "unknown", true],
+        [504, "timeout", false],
+    ] as const)("routes SDK HTTP %i using the provider status", (status, category, retry) => {
+        const error = Object.assign(new Error("Error fetching from /models/private:generateContent"), { status });
+        expect(safeAiAnswerLogMeta(error).category).toBe(category);
+        expect(shouldRetryAiAnswerModelError(error)).toBe(retry);
+        expect(safeAiAnswerErrorMessage(error)).not.toContain("private");
+        if (status === 402) expect(safeAiAnswerErrorMessage(error)).toContain("텍스트 PDF");
+    });
 });

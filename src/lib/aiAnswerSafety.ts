@@ -98,7 +98,7 @@ export function validateAnswerImageParts(imageParts: unknown): ValidatedAnswerIm
     });
 }
 
-type AiAnswerErrorCategory = "invalid_image_input" | "invalid_json" | "auth" | "quota" | "timeout" | "network" | "unknown";
+type AiAnswerErrorCategory = "invalid_image_input" | "invalid_json" | "auth" | "billing" | "quota" | "timeout" | "network" | "unknown";
 
 function categorizeAiAnswerError(error: unknown): AiAnswerErrorCategory {
     const message = error instanceof Error ? error.message : String(error || "");
@@ -106,8 +106,16 @@ function categorizeAiAnswerError(error: unknown): AiAnswerErrorCategory {
     const errorName = error instanceof Error ? error.name.toLowerCase() : "";
     if (message === INVALID_IMAGE_INPUT_CODE) return "invalid_image_input";
     if (message === INVALID_JSON_CODE || lower.includes("유효한 정답 형식")) return "invalid_json";
+    // The SDK includes “fetching” and “generateContent” in every HTTP error.
+    // Its HTTP status distinguishes a provider response from a transport failure.
+    const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
+    if (status === 402) return "billing";
+    if (status === 401 || status === 403) return "auth";
+    if (status === 429) return "quota";
+    if (status === 408 || status === 504) return "timeout";
+    if (status === 404 || (typeof status === "number" && status >= 500)) return "unknown";
     if (lower.includes("api key") || lower.includes("apikey") || lower.includes("api 키") || lower.includes("권한") || lower.includes("401") || lower.includes("403")) return "auth";
-    if (lower.includes("quota") || lower.includes("rate") || lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("사용량") || lower.includes("요청 제한")) return "quota";
+    if (lower.includes("quota") || /\brate[\s_-]*limit/.test(lower) || lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("사용량") || lower.includes("요청 제한")) return "quota";
     if (errorName === "aborterror" || lower.includes("timeout") || lower.includes("timed out") || lower.includes("aborted")) return "timeout";
     if (lower.includes("network") || lower.includes("fetch") || lower.includes("네트워크")) return "network";
     return "unknown";
@@ -130,6 +138,9 @@ export function safeAiAnswerErrorMessage(error: unknown): string {
     }
     if (category === "auth") {
         return "Gemini API 키 또는 권한을 확인해주세요.";
+    }
+    if (category === "billing") {
+        return "Gemini가 결제 확인을 요청했습니다. AI 인식을 끄면 텍스트 PDF에서 정답을 추출할 수 있습니다.";
     }
     if (category === "quota") {
         return "Gemini API 사용량 또는 요청 제한을 확인해주세요.";
