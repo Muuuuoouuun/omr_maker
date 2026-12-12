@@ -1,5 +1,6 @@
 "use client";
 
+import { useAnswerKeyDetection } from "./useAnswerKeyDetection";
 import CsatImportPanel from "./CsatImportPanel";
 import { isCsatNumeric, pdfTextItems } from "@/lib/csatImport";
 import { withEvidenceCoordinates } from "@/lib/questionResultBuilder";
@@ -984,6 +985,8 @@ function CreateOMRPageInner() {
     const [answerKeyPdf, setAnswerKeyPdf] = useState<File | null>(null); // Teacher reference answer key
     const problemPdfFileRef = useRef<File | null>(null);
     const answerKeyPdfFileRef = useRef<File | null>(null);
+    const answerUploadGeneration = useRef(0);
+    const answerDetection = useAnswerKeyDetection(answerKeyPdf);
     const problemPdfInputRef = useRef<HTMLInputElement>(null);
     const answerKeyPdfInputRef = useRef<HTMLInputElement>(null);
     const problemPdfReplacedRef = useRef(false);
@@ -1783,14 +1786,14 @@ function CreateOMRPageInner() {
 
     const handleAnswerKeyPdfFile = async (file: File | null | undefined) => {
         if (!file) return false;
+        const generation = ++answerUploadGeneration.current;
         const routeGeneration = editorRouteStateRef.current.generation();
-        if (!(await isPdfFileByMagic(file))) {
-            if (isEditorRouteGenerationCurrent(routeGeneration)) {
-                toast.error("PDF 업로드 실패", "답지는 PDF 파일만 등록할 수 있습니다.");
-            }
+        const valid = await isPdfFileByMagic(file);
+        if (generation !== answerUploadGeneration.current || !isEditorRouteGenerationCurrent(routeGeneration)) return false;
+        if (!valid) {
+            toast.error("PDF 업로드 실패", "답지는 PDF 파일만 등록할 수 있습니다.");
             return false;
         }
-        if (!isEditorRouteGenerationCurrent(routeGeneration)) return false;
         answerKeyPdfFileRef.current = file;
         draftAssetsRef.current = {
             ...draftAssetsRef.current,
@@ -1802,7 +1805,7 @@ function CreateOMRPageInner() {
         answerKeyPdfReplacedRef.current = true;
         setAssetHydrationFailures(previous => ({ ...previous, answer: false }));
         setActiveViewTab('answer');
-        toast.info("답지 PDF 파일 수신됨", "미리보기를 준비하고 있습니다.");
+        toast.info("답지 PDF 파일 수신됨", "정답과 배점을 자동으로 확인하고 있습니다.");
         return true;
     };
 
@@ -2815,18 +2818,36 @@ function CreateOMRPageInner() {
                     return {
                         ...q,
                         answer: match.answer,
+                        ...(match.answerType ? { choices: 5 as const, answerType: match.answerType === "numeric" ? "numeric" as const : undefined } : {}),
                         ...(match.score ? { score: match.score } : {})
                     };
                 }
                 return q;
             });
         });
+        setFastAnswer("");
         toast.success("정답 적용됨", "정답 및 배점(있는 경우)이 적용되었습니다.");
     };
 
     const handleAnswerImport = (importedAnswers: ParsedAnswer[]) => {
         // Find max question number to auto-resize exam if needed
         const maxQ = Math.max(...importedAnswers.map(ans => ans.questionNum));
+        if (importedAnswers.every(row => row.answerType)) {
+            const total = importedAnswers.reduce((sum, row) => sum + (row.score ?? 0), 0);
+            const apply = () => {
+                setQuestionsCount(maxQ);
+                setDefaultChoices(5);
+                setTargetTotalScore(total);
+                setSelectedQuestionId(null);
+                applyImportedAnswers(importedAnswers, maxQ);
+            };
+            if (maxQ !== questionsCount || questions.some(q => q.answer !== undefined)) {
+                setConfirmState({ kind: "setup", title: "수능 정답과 배점 적용",
+                    body: `${importedAnswers[0].rawText} · ${maxQ}문항 · ${total}점으로 정답과 배점을 변경합니다. ${maxQ < questionsCount ? `${maxQ}번 이후 문항과 설정은 삭제됩니다. ` : ""}적용할까요?`,
+                    apply });
+            } else apply();
+            return;
+        }
         if (maxQ > questionsCount) {
             setConfirmState({ kind: "expandImportedAnswers", maxQuestion: maxQ, answers: importedAnswers });
             return;
@@ -3303,6 +3324,8 @@ function CreateOMRPageInner() {
                     key={editorDraftSlot}
                     isOpen
                     onClose={() => setIsImportModalOpen(false)}
+                    initialFile={answerKeyPdf}
+                    examTitle={title}
                     onApply={handleAnswerImport}
                     onUploadAnswerPdf={(file) => {
                         handleAnswerKeyPdfFile(file);
@@ -3455,6 +3478,14 @@ function CreateOMRPageInner() {
                         </div>
                     )}
 
+                    {answerKeyPdf && activeViewTab === "answer" && <div style={{
+                        display: "flex", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between",
+                        gap: ".4rem", padding: ".35rem .75rem", background: "var(--surface)", fontSize: ".84rem",
+                    }}>
+                        <span role="status">{answerDetection}</span>
+                        <button type="button" className="btn btn-secondary" disabled={!initialDefaultsReady}
+                            onClick={() => setIsImportModalOpen(true)}>정답 검토 및 적용</button>
+                    </div>}
                     <div style={{ flex: 1, position: 'relative' }}>
                         {activePdfFile ? (
                             <PDFViewer
@@ -3589,6 +3620,9 @@ function CreateOMRPageInner() {
                             <div style={{ marginBottom: '1rem', padding: '0.8rem', background: 'color-mix(in srgb, var(--success) 10%, var(--surface))', borderRadius: 'var(--radius-md)', border: '1px solid color-mix(in srgb, var(--success) 28%, var(--border))', fontSize: '0.85rem' }}>
                                 <div style={{ color: 'var(--text-success)', fontWeight: 700, marginBottom: '0.2rem' }}>✓ 참고용 답지 등록됨</div>
                                 <div style={{ color: 'var(--text-success)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: 0.85 }}>{answerKeyPdf.name}</div>
+                                <button type="button" className="btn btn-secondary" disabled={!initialDefaultsReady}
+                                    style={{ marginTop: ".5rem", fontSize: ".8rem", whiteSpace: "normal" }}
+                                    onClick={() => setIsImportModalOpen(true)}>{answerDetection} · 검토</button>
                                 <button
                                     onClick={() => window.open(URL.createObjectURL(answerKeyPdf), '_blank')}
                                     style={{ marginTop: '0.4rem', color: 'var(--text-success)', textDecoration: 'underline', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '0.75rem' }}

@@ -29,16 +29,18 @@ export default function CsatImportPanel({ problem, answerKey, disabled, onReady 
         setError("");
         try {
             const pdfjs = await loadPdfJs();
-            const [problemData, keyData] = await Promise.all([problem.arrayBuffer(), answerKey?.arrayBuffer()]);
+            const [problemData, detection] = await Promise.all([
+                problem.arrayBuffer(),
+                answerKey && import("@/services/answerParser").then(parser => parser.parseAnswerKeyPdf(answerKey, "detect")),
+            ]);
+            if (answerKey && !detection?.csatTokens) throw new Error("수능 정답표 PDF를 확인하세요.");
             if (token !== generation.current) return;
             const paper = pdfjs.getDocument({ ...PDF_CMAP_OPTIONS, data: problemData });
-            const key = keyData ? pdfjs.getDocument({ ...PDF_CMAP_OPTIONS, data: keyData }) : null;
             try {
-                const [pdf, answers] = await Promise.all([paper.promise, key?.promise]);
-                const result = await prepareCsatImport(pdf, answers ?? null, { subject, form, option });
+                const result = await prepareCsatImport(await paper.promise, detection?.csatTokens ?? null, { subject, form, option });
                 if (token === generation.current) onReady(result);
             } finally {
-                await Promise.allSettled([paper.destroy(), key?.destroy()]);
+                await paper.destroy();
             }
         } catch (failure) {
             if (token === generation.current) setError(failure instanceof Error ? failure.message : "PDF를 확인하세요.");

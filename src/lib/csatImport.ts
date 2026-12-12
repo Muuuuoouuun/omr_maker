@@ -77,10 +77,10 @@ export async function pdfTextItems(pdf: PDFDocumentProxy, index: number): Promis
 }
 
 /** Work only on a complete, unambiguous paper. Never mix answer keys across variants. */
-export async function prepareCsatImport(pdf: PDFDocumentProxy, key: PDFDocumentProxy | null, selection: CsatSelection) {
+export async function prepareCsatImport(pdf: PDFDocumentProxy, key: PDFDocumentProxy | string[][] | null, selection: CsatSelection) {
     const { subject, option, form } = selection;
     const { period, count, total, options } = CSAT[subject];
-    if (pdf.numPages > 100 || (key && key.numPages > 10)) throw new Error("영역별 문제지와 정답표를 사용하세요.");
+    if (pdf.numPages > 100 || (key && (Array.isArray(key) ? key.length : key.numPages) > 10)) throw new Error("영역별 문제지와 정답표를 사용하세요.");
     const indices: number[] = [];
     const pages = [];
     for (let i = 1; i <= pdf.numPages; i++) {
@@ -94,8 +94,8 @@ export async function prepareCsatImport(pdf: PDFDocumentProxy, key: PDFDocumentP
     if (!year || !first.includes(`제${period}교시`) || (subject === "한국사" && !first.includes("한국사영역"))) {
         throw new Error("유형과 영역을 확인하세요. 텍스트가 있는 수능 원본 문제지가 필요합니다.");
     }
-    const tokens: string[][] = [];
-    if (key) for (let i = 1; i <= key.numPages; i++) tokens.push((await pdfTextItems(key, i)).map(t => t.str));
+    const tokens: string[][] = Array.isArray(key) ? key : [];
+    if (key && !Array.isArray(key)) for (let i = 1; i <= key.numPages; i++) tokens.push((await pdfTextItems(key, i)).map(t => t.str));
     const questions: Question[] = key ? parseCsatKey(tokens, selection, year) : Array.from({ length: count }, (_, i) => ({
         id: i + 1, number: i + 1, choices: 5,
         ...(subject === "수학" && isCsatNumeric(i + 1) ? { answerType: "numeric" as const } : {}),

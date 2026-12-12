@@ -4,10 +4,12 @@ export { normalizeAnswerValue } from "@/lib/answerRecognitionTokens";
 import { analyzeAnswerImages } from '@/app/actions/analyzeKey';
 import { safeAiAnswerErrorMessage, safeAiAnswerLogMeta } from '@/lib/aiAnswerSafety';
 import type { AiAnswerModelRoutingOptions } from '@/lib/aiAnswerModelRouting';
-import { loadPdfJs } from '@/lib/pdfjsRuntime';
+import { CSAT, parseCsatKey, type CsatSelection } from "@/lib/csatImport";
+import { loadPdfJs, PDF_CMAP_OPTIONS } from '@/lib/pdfjsRuntime';
 
 export interface ParsedAnswer {
     questionNum: number;
+    answerType?: "numeric" | "choice";
     answer: number; // 1=A, 2=B...
     score?: number; // Optional point value if detected
     confidence: number; // 0-1
@@ -52,47 +54,104 @@ function safePageFailureMeta(error: unknown, pageNumber: number) {
     };
 }
 
-export async function parseAnswerKeyPdf(file: File): Promise<ParsedAnswer[]> {
+export interface AnswerVariant {
+    label: string;
+    answers: ParsedAnswer[];
+    selection: CsatSelection;
+}
+
+export interface AnswerDetection {
+    answers: ParsedAnswer[];
+    variants: AnswerVariant[];
+    csatTokens?: string[][];
+}
+
+// Share the in-flight read as well as the finished result across the upload
+// banner, review dialog and booklet splitter. A replacement File gets a new key.
+const detections = new WeakMap<File, Promise<AnswerDetection>>();
+
+export function parseAnswerKeyPdf(file: File, mode: "detect"): Promise<AnswerDetection>;
+export function parseAnswerKeyPdf(file: File): Promise<ParsedAnswer[]>;
+export async function parseAnswerKeyPdf(file: File, mode?: "detect") {
     assertUsableAnswerPdf(file);
-    const pdfjsLib = await loadPdfJs();
-    const arrayBuffer = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-
-    try {
-        const pageNumbers = Array.from({ length: pdf.numPages }, (_, index) => index + 1);
-        const pageTexts = await mapInBatches(pageNumbers, TEXT_PAGE_CONCURRENCY, async pageNumber => {
-            let page: Awaited<ReturnType<typeof pdf.getPage>> | null = null;
-            try {
-                page = await pdf.getPage(pageNumber);
-                const textContent = await page.getTextContent();
-                const items = textContent.items
-                    .map(rawItem => {
-                        const item = rawItem as { str?: unknown; transform?: unknown };
-                        const transform = Array.isArray(item.transform) ? item.transform : [];
-                        return {
-                            str: typeof item.str === "string" ? item.str : "",
-                            x: typeof transform[4] === "number" ? transform[4] : 0,
-                            y: typeof transform[5] === "number" ? transform[5] : 0,
-                        };
-                    })
-                    .sort((a, b) => Math.abs(a.y - b.y) > 5 ? b.y - a.y : a.x - b.x);
-
-                return items.map(item => item.str).join(" ");
-            } catch (error: unknown) {
-                console.warn("Answer PDF text page skipped", safePageFailureMeta(error, pageNumber));
-                return "";
-            } finally {
-                page?.cleanup();
-            }
+    let pending = detections.get(file);
+    if (!pending) {
+        pending = detectAnswerKey(file).catch(error => {
+            detections.delete(file);
+            throw error;
         });
+        detections.set(file, pending);
+    }
+    const result = await pending;
+    if (mode === "detect") return result;
+    if (result.variants.length > 1) throw new Error("문제지 유형과 선택과목을 선택하세요.");
+    return (result.variants[0]?.answers ?? result.answers).map(answer => ({ ...answer }));
+}
 
-        return extractAnswersFromText(pageTexts.join(" "));
-    } finally {
-        try {
-            await pdf.loadingTask.destroy();
-        } catch (error: unknown) {
-            console.warn("Answer PDF cleanup failed", safePageFailureMeta(error, 0));
+export function csatAnswerVariants(pages: string[][]): AnswerVariant[] | null {
+    const variants: AnswerVariant[] = [];
+    for (const tokens of pages) {
+        const header = tokens.slice(0, 8).join("").replace(/\s/g, "");
+        if (!header.includes("대학수학능력시험") || !header.includes("정답표")) continue;
+        const match = header.match(/(\d{4})학년도대학수학능력시험(국어|수학|영어|한국사)영역정답표\((홀수|짝수)\)형/);
+        if (!match) throw new Error("수능 정답표의 학년도·영역·유형을 확인해주세요.");
+        const [, year, area, type] = match;
+        const subject = area as CsatSelection["subject"];
+        const form = type as CsatSelection["form"];
+        const { options } = CSAT[subject];
+        for (let option = 0; option < Math.max(1, options.length); option++) {
+            const selection = { subject, form, option };
+            const questions = parseCsatKey(pages, selection, year);
+            const label = [year + "학년도 수능", subject, options[option], form + "형"].filter(Boolean).join(" ");
+            variants.push({ label, selection, answers: questions.map(q => ({
+                questionNum: q.number, answer: q.answer!, answerType: q.answerType ?? "choice",
+                score: q.score, confidence: 1, rawText: label,
+            })) });
         }
+    }
+    return variants.length ? variants : null;
+}
+
+async function detectAnswerKey(file: File): Promise<AnswerDetection> {
+    const [pdfjs, data] = await Promise.all([loadPdfJs(), file.arrayBuffer()]);
+    const task = pdfjs.getDocument({ ...PDF_CMAP_OPTIONS, data });
+    try {
+        const pdf = await task.promise;
+        const pages = await mapInBatches(Array.from({ length: pdf.numPages }, (_, i) => i + 1),
+            TEXT_PAGE_CONCURRENCY, async pageNumber => {
+                const page = await pdf.getPage(pageNumber);
+                try {
+                    const content = await page.getTextContent();
+                    const items = content.items.flatMap(item => "str" in item && item.str.trim() ? [{
+                        str: item.str.trim(), x: item.transform[4], y: item.transform[5],
+                    }] : []);
+                    // The original token order retains multi-column KICE headers.
+                    const tokens = items.map(item => item.str);
+                    if (tokens.slice(0, 8).join("").replace(/\s/g, "").includes("대학수학능력시험")) {
+                        return { tokens, text: tokens.join(" ") };
+                    }
+                    items.sort((a, b) => Math.abs(a.y - b.y) > 5 ? b.y - a.y : a.x - b.x);
+                    return { tokens, text: items.map(item => item.str).join(" ") };
+                } finally {
+                    page.cleanup();
+                }
+            });
+        const tokens = pages.map(page => page.tokens);
+        const variants = csatAnswerVariants(tokens);
+        if (variants) return { variants, csatTokens: tokens, answers: [] };
+        const answers = new Map<number, ParsedAnswer>();
+        for (const { text } of pages) {
+            for (const item of extractAnswersFromText(text)) {
+                const previous = answers.get(item.questionNum);
+                if (previous && (previous.answer !== item.answer || previous.score !== item.score)) {
+                    throw new Error(`${item.questionNum}번의 정답 또는 배점이 페이지마다 다릅니다. 한 유형만 올려주세요.`);
+                }
+                answers.set(item.questionNum, item);
+            }
+        }
+        return { variants: [], answers: [...answers.values()].sort((a, b) => a.questionNum - b.questionNum) };
+    } finally {
+        await task.destroy().catch(error => console.warn("Answer PDF cleanup failed", safePageFailureMeta(error, 0)));
     }
 }
 
@@ -157,8 +216,12 @@ function extractHorizontalAnswerTables(text: string, candidates: Map<number, Par
             || questionNumbers.some(number => number < 1 || number > 999)
             || new Set(questionNumbers).size !== questionNumbers.length) continue;
 
+        const scoreText = match[2].split(/배점|점수/)[1]?.split(/해설/)[0];
+        const scores = scoreText?.replace(/^\s*[:：]/, "").trim().split(/[\s,|/·]+/).map(cell => Number(cell.replace(/점$/, "")));
+        const alignedScores = scores?.length === questionNumbers.length
+            && scores.every(score => Number.isFinite(score) && score > 0 && score <= 100);
         questionNumbers.forEach((questionNum, index) => {
-            addCandidate(candidates, questionNum, answers[index], 0.98, match?.[0] || "");
+            addCandidate(candidates, questionNum, answers[index], 0.98, match?.[0] || "", alignedScores ? scores[index] : undefined);
         });
     }
 
@@ -172,9 +235,31 @@ function extractHorizontalAnswerTables(text: string, candidates: Map<number, Par
     return chars.join("");
 }
 
+/** Only consume a vertical table if the printed header and all triples align. */
+function verticalAnswerTable(text: string): ParsedAnswer[] | null {
+    const header = /(?:(?:문항\s*번호|문항|번호)\s+(?:정\s*답|답)\s+(?:배\s*점|점수)\s+)+/;
+    const match = header.exec(text);
+    if (!match) return null;
+    const cells = text.slice(match.index + match[0].length).split(/해설|풀이/)[0].trim().split(/[\s,|/·]+/);
+    if (cells.length % 3) return [];
+    const rows = new Map<number, ParsedAnswer>();
+    for (let i = 0; i < cells.length; i += 3) {
+        const questionNum = parseQuestionNumber(cells[i]);
+        const answer = normalizeAnswerValue(cells[i + 1]);
+        const points = cells[i + 2].replace(/점$/, "");
+        const score = Number(points);
+        if (!questionNum || !answer || rows.has(questionNum) || !/^\d+(?:\.\d{1,2})?$/.test(points)
+            || score <= 0 || score > 100) return [];
+        addCandidate(rows, questionNum, answer, 0.98, cells.slice(i, i + 3).join(" "), score);
+    }
+    return [...rows.values()].sort((a, b) => a.questionNum - b.questionNum);
+}
+
 export function extractAnswersFromText(text: string): ParsedAnswer[] {
     const candidates = new Map<number, ParsedAnswer>();
     const normalizedText = text.replace(/[！-～]/g, char => char.normalize("NFKC"));
+    const table = verticalAnswerTable(normalizedText);
+    if (table) return table;
     const residualText = extractHorizontalAnswerTables(normalizedText, candidates);
     // The digit alternative is guarded with a negative lookahead so a decimal
     // fragment ("2.5점" → "5") or a two-digit run is not read as an answer.
