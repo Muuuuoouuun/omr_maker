@@ -208,6 +208,10 @@ describe("student attempt read gateway", () => {
             examId: exam.id, submissionId: "r", answers: { 1: 3 }, startedAt: end,
             retake: { mode: "wrong", questionIds: [1], sourceAttemptId: source.id, createdAt: end },
         }, exam, session, "retake", "2026-07-15T02:05:00.000Z");
+        const history = mockClient({ attemptRows: [attemptListRow(retake), attemptListRow(source)] });
+        const comparison = await listStudentAttemptsWithGateway(history.client, session, true);
+        expect(comparison).toMatchObject({ status: "loaded", comparableRetakeIds: [retake.id] });
+        expect(JSON.stringify(comparison)).not.toContain("correctAnswer");
         const forRetake = mockClient({ singleAttempt: attemptToSupabaseRow(retake), attemptRows: [attemptListRow(source)] });
         const redoDetail = await loadStudentAttemptWithGateway(forRetake.client, retake.id, session, async () => true);
         expect(redoDetail).toMatchObject({ status: "loaded", detail: { recovery: {

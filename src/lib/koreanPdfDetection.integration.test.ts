@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { PDF_CMAP_OPTIONS } from "./pdfjsRuntime";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import {
     detectQuestionLocationsFromText,
@@ -18,6 +19,22 @@ import {
 import type { Question } from "@/types/omr";
 
 describe("Korean 45-question PDF detection", () => {
+    it("reads the non-embedded Korean copyright line of the 2025 CSAT", async () => {
+        const data = await readFile(path.join(process.cwd(), "output/pdf/2025학년도-수능-국어-언어와매체-홀수형.pdf"));
+        const pdf = await getDocument({
+            ...PDF_CMAP_OPTIONS,
+            cMapUrl: path.join(process.cwd(), "public", PDF_CMAP_OPTIONS.cMapUrl),
+            data: new Uint8Array(data),
+        }).promise;
+        try {
+            const content = await (await pdf.getPage(1)).getTextContent();
+            const text = content.items.map(item => "str" in item ? item.str : "").join("");
+            expect(text).toContain("한국교육과정평가원에 있습니다");
+        } finally {
+            await pdf.loadingTask.destroy();
+        }
+    });
+
     it("keeps every real common passage linked without broken normalized regions", async () => {
         const pdfPath = path.join(process.cwd(), "output/pdf/2026학년도-수능-국어-언어와매체-홀수형.pdf");
         const pdf = await getDocument({ data: new Uint8Array(await readFile(pdfPath)) }).promise;

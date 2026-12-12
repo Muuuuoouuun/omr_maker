@@ -1,5 +1,6 @@
 "use client";
 
+import { buildPdfGradeMarks } from "@/lib/pdfGradeMarks";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -461,6 +462,11 @@ export default function ReviewPage() {
     const [restoredDrawings, setRestoredDrawings] = useState<PdfDrawings | undefined>(undefined);
     const [pdfFile, setPdfFile] = useState<File | null>(null);
     const [pdfLoadFailed, setPdfLoadFailed] = useState(false);
+    useEffect(() => {
+        if (attempt?.id !== id || !exam || window.location.hash !== "#student-review-question-panel") return;
+        const frame = requestAnimationFrame(() => document.getElementById("student-review-question-panel")?.scrollIntoView({ block: "center" }));
+        return () => cancelAnimationFrame(frame);
+    }, [attempt?.id, exam, id]);
     const [filterWrong, setFilterWrong] = useState(false);
     const [selectedQuestionId, setSelectedQuestionId] = useState<number | null>(null);
     const [openExplanations, setOpenExplanations] = useState<Record<number, boolean>>({});
@@ -559,6 +565,8 @@ export default function ReviewPage() {
                 }
                 attemptRef.current = found;
                 setAttempt(found);
+                const questionId = new URLSearchParams(window.location.search).get("questionId");
+                setSelectedQuestionId(questionId ? Number(questionId) : null);
                 setAttemptSource(detail.source);
                 setSourceAttempt(null);
                 setServerRecovery(detail.source === "server" ? detail.recovery : undefined);
@@ -823,7 +831,8 @@ export default function ReviewPage() {
     const filteredQuestions = filterWrong
         ? reviewQuestions.filter(q => wrongQuestionIds.has(q.id))
         : reviewQuestions;
-    const hasHandwriting = hasDrawings(restoredDrawings);
+    const gradeMarks = buildPdfGradeMarks(questionResults);
+    const showReviewPdf = hasDrawings(restoredDrawings) || (!!pdfFile && gradeMarks.length > 0);
     const hasFeedbackMarkup = hasDrawings(teacherMarkupDrawings);
     const combinedReviewDrawings = mergePdfDrawings(restoredDrawings, teacherMarkupDrawings);
     const canDownloadFeedback = canDownloadReturnedFeedback(returnedFeedback);
@@ -1053,7 +1062,7 @@ export default function ReviewPage() {
         setAnnotationDownloading(true);
         try {
             const blob = pdfFile
-                ? await buildAnnotatedPdfBlob(pdfFile, combinedReviewDrawings)
+                ? await buildAnnotatedPdfBlob(pdfFile, combinedReviewDrawings, { gradeMarks })
                 : new Blob(
                     [buildFeedbackMarkupDownloadJson(returnedFeedback, combinedReviewDrawings)],
                     { type: "application/json;charset=utf-8" },
@@ -1260,13 +1269,13 @@ export default function ReviewPage() {
                             </div>
                         )}
 
-                        <div className={`student-review-workbench ${!hasHandwriting ? "no-pdf" : ""}`}>
-                            {hasHandwriting && (
+                        <div className={`student-review-workbench ${!showReviewPdf ? "no-pdf" : ""}`}>
+                            {showReviewPdf && (
                                 <section className="bento-card student-review-pdf-card">
                                     <div className="student-review-card-head">
                                         <div>
-                                            <h2>풀이 필기</h2>
-                                            <p>{hasFeedbackMarkup ? "제출 당시 필기와 교사 첨삭을 함께 표시합니다." : "제출 당시 필기와 문제지를 표시합니다."}</p>
+                                            <h2>{gradeMarks.length ? "채점된 시험지" : "풀이 필기"}</h2>
+                                            <p>{gradeMarks.length ? "○ 정답　/ 오답·미응답" : hasFeedbackMarkup ? "제출 당시 필기와 교사 첨삭을 함께 표시합니다." : "제출 당시 필기와 문제지를 표시합니다."}</p>
                                         </div>
                                         <MetaChip>{hasFeedbackMarkup ? "교사 첨삭 포함" : "읽기 전용"}</MetaChip>
                                     </div>
@@ -1277,6 +1286,7 @@ export default function ReviewPage() {
                                                 onLoadSuccess={() => { }}
                                                 readOnlyDrawings
                                                 drawings={combinedReviewDrawings}
+                                                gradeMarks={gradeMarks}
                                             />
                                         ) : (
                                             <div className="student-review-pdf-empty">

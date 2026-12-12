@@ -356,7 +356,7 @@ export interface StudentAttemptDetail {
 }
 
 export type StudentAttemptListResult =
-    | { status: "loaded"; attempts: StudentAttemptRecord[] }
+    | { status: "loaded"; attempts: StudentAttemptRecord[]; comparableRetakeIds?: string[] }
     | { status: "local_only" | "unauthorized" | "service_unavailable"; error?: string };
 
 export type StudentAttemptDetailResult =

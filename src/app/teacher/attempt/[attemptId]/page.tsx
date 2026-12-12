@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { buildPdfGradeMarks } from "@/lib/pdfGradeMarks";
 import type { Attempt, AttemptFeedback, Exam, FeedbackDownloadPolicy, PdfDrawings } from "@/types/omr";
 import { loadJsonRecord, storedDataUrlToFile } from "@/utils/blobStore";
 import { getTeacherRemoteAssetUrl } from "@/app/actions/remoteAssets";
@@ -57,6 +58,7 @@ import {
 import StudentResultHeader from "@/components/teacher/student-results/StudentResultHeader";
 import StudentResultTabs from "@/components/teacher/student-results/StudentResultTabs";
 import AnalyticsPanel from "@/components/teacher/student-results/AnalyticsPanel";
+import SolutionTracking from "@/components/teacher/student-results/SolutionTracking";
 import HandwritingPanel from "@/components/teacher/student-results/HandwritingPanel";
 import type { StudentGrowthReportState } from "@/components/teacher/student-results/StudentGrowthReport";
 import styles from "@/components/teacher/student-results/StudentResultHub.module.css";
@@ -186,6 +188,7 @@ export default function TeacherAttemptPage() {
     const [cumulativeLoadRequest, setCumulativeLoadRequest] = useState(0);
     const [subQuestionFilter, setSubQuestionFilter] = useState<'needs_review' | 'all'>('needs_review');
     const [savingSubQuestionKey, setSavingSubQuestionKey] = useState<string | null>(null);
+    const trackingEnabled = hasPlanEntitlement(currentPlan, "solutionTracking");
     const pdfExportEnabled = hasPlanEntitlement(currentPlan, "pdfExport");
     const handwritingArchiveEnabled = hasPlanEntitlement(currentPlan, "handwritingArchive");
     const feedbackMarkupEnabled = hasPlanEntitlement(currentPlan, "feedbackMarkup");
@@ -514,6 +517,13 @@ export default function TeacherAttemptPage() {
         const series = buildStudentAttemptSeries(attempt, seriesAttempts, examById);
         return series.length > 0 ? series : buildStudentAttemptSeries(attempt, [attempt], examById);
     }, [attempt, exam, peerAttempts]);
+
+    const trackingHistory = useMemo(() => {
+        if (!trackingEnabled || !attempt || cumulativeAttemptId !== attempt.id
+            || !["ready", "partial", "stale"].includes(cumulativeStatus)) return [];
+        return filterCumulativeAttemptsForStudent(attempt, cumulativeAttempts, cumulativeRoster.students,
+            rosterStudent, activeOrganizationId || attempt.organizationId);
+    }, [activeOrganizationId, attempt, cumulativeAttemptId, cumulativeAttempts, cumulativeRoster.students, cumulativeStatus, rosterStudent, trackingEnabled]);
 
     const cumulativeInsight = useMemo(() => {
         if (!attempt || !analyticsBuilders || cumulativeAttemptId !== attempt.id || !rosterStudent) return null;
@@ -986,6 +996,7 @@ export default function TeacherAttemptPage() {
                                 exam={exam ?? undefined}
                                 gradingSource={answerGradingSource}
                                 questionResults={answerQuestionResults}
+                                trackingEnabled={trackingEnabled}
                                 requestedQuestionNumber={requestedQuestionNumber}
                                 questionResultsLoading={!!exam && !analyticsBuilders}
                                 counts={answerCounts}
@@ -1018,6 +1029,9 @@ export default function TeacherAttemptPage() {
                                 feedbackMarkupEnabled={feedbackMarkupEnabled}
                                 handwritingStatus={handwritingStatus}
                                 pdfFile={pdfFile}
+                                gradeMarks={buildPdfGradeMarks(answerQuestionResults)}
+                                replayResults={trackingEnabled ? answerQuestionResults : undefined}
+                                requestedQuestionNumber={requestedQuestionNumber}
                                 drawings={drawings}
                                 teacherMarkupDrawings={teacherMarkupDrawings}
                                 feedbackViewMode={feedbackViewMode}
@@ -1037,24 +1051,34 @@ export default function TeacherAttemptPage() {
                                 onRetry={() => void loadHandwritingResources()}
                             />
                         ) : activeView === "report" ? (
-                            <ReportPanel
-                                attempt={attempt}
-                                exam={exam ?? undefined}
-                                analytics={analytics ? {
-                                    score: analytics.score,
-                                    counts: analytics.counts,
-                                    wrongResults: analytics.wrongResults,
-                                    weaknessGroups: analytics.weaknessGroups,
-                                } : null}
-                                selectedAttemptLabel={selectedAttemptLabel}
-                                feedbackSummary={feedbackSummary}
-                                retakeScoreDelta={retakeScoreDelta}
-                                cumulativeInsight={cumulativeStateMatchesAttempt ? cumulativeInsight : null}
-                                growthReportState={growthReportState}
-                                studentGrowthReportsEnabled={studentGrowthReportsEnabled}
-                                pdfExportEnabled={pdfExportEnabled}
-                                onRetryCumulative={retryCumulativeLoad}
-                            />
+                            <>
+                                {trackingEnabled && analytics && <SolutionTracking
+                                    key={attempt.id}
+                                    attempt={attempt}
+                                    misses={analytics.wrongResults}
+                                    history={trackingHistory}
+                                    historyStatus={cumulativeStateMatchesAttempt ? cumulativeStatus : "idle"}
+                                    requested={requestedQuestionNumber}
+                                />}
+                                <ReportPanel
+                                    attempt={attempt}
+                                    exam={exam ?? undefined}
+                                    analytics={analytics ? {
+                                        score: analytics.score,
+                                        counts: analytics.counts,
+                                        wrongResults: analytics.wrongResults,
+                                        weaknessGroups: analytics.weaknessGroups,
+                                    } : null}
+                                    selectedAttemptLabel={selectedAttemptLabel}
+                                    feedbackSummary={feedbackSummary}
+                                    retakeScoreDelta={retakeScoreDelta}
+                                    cumulativeInsight={cumulativeStateMatchesAttempt ? cumulativeInsight : null}
+                                    growthReportState={growthReportState}
+                                    studentGrowthReportsEnabled={studentGrowthReportsEnabled}
+                                    pdfExportEnabled={pdfExportEnabled}
+                                    onRetryCumulative={retryCumulativeLoad}
+                                />
+                            </>
                         ) : null}
                     </section>
                 </div>

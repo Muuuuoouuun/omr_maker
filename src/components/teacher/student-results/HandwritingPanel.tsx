@@ -1,5 +1,10 @@
 "use client";
 
+import { useMemo, useState } from "react";
+import StrokeReplay from "./StrokeReplay";
+import { inferQuestionPdfRegions } from "@/lib/handwritingAnalytics";
+import type { QuestionResult } from "@/types/omr";
+import type { PdfGradeMark } from "@/lib/pdfGradeMarks";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Download, PenLine, Printer, Send } from "lucide-react";
@@ -22,6 +27,9 @@ interface HandwritingPanelProps {
     feedbackMarkupEnabled: boolean;
     handwritingStatus: HandwritingStatus;
     pdfFile: File | null;
+    gradeMarks?: PdfGradeMark[];
+    replayResults?: QuestionResult[];
+    requestedQuestionNumber?: number | null;
     drawings?: PdfDrawings;
     teacherMarkupDrawings: PdfDrawings;
     feedbackViewMode: FeedbackViewMode;
@@ -88,6 +96,9 @@ export default function HandwritingPanel({
     feedbackMarkupEnabled,
     handwritingStatus,
     pdfFile,
+    gradeMarks,
+    replayResults,
+    requestedQuestionNumber,
     drawings,
     teacherMarkupDrawings,
     feedbackViewMode,
@@ -119,6 +130,25 @@ export default function HandwritingPanel({
             : mergedReviewDrawings;
     const canEditFeedbackMarkup = feedbackMarkupEnabled && feedbackViewMode === "markup";
     const canShowReviewPdf = !!pdfFile;
+    const [position, setPosition] = useState({ page: 0, count: 0 });
+    const target = useMemo(() => {
+        const row = replayResults?.find(item => item.questionNumber === requestedQuestionNumber);
+        if (!row || !replayResults) return;
+        const region = inferQuestionPdfRegions(replayResults.map(item => ({
+            id: item.questionId, number: item.questionNumber, pdfLocation: item.pdfLocation, pdfRegion: item.pdfRegion,
+        }))).get(row.questionId);
+        if (region) return { number: row.questionNumber, region };
+    }, [replayResults, requestedQuestionNumber]);
+    const replay = replayResults && feedbackViewMode === "student" && hasStudentDrawings ? {
+        ...position,
+        renderControls: (page: number, paths: string[]) => (
+            <StrokeReplay key={page} page={page} paths={paths}
+                target={target?.region.page === page ? target : undefined}
+                onSeek={count => setPosition(prev => prev.page === page && prev.count === count ? prev : { page, count })}
+                onInsert={text => onFeedbackSummaryChange(feedbackSummary ? feedbackSummary + "\n" + text : text)}
+            />
+        ),
+    } : undefined;
 
     return (
         <div className={styles.handwritingLayout}>
@@ -271,6 +301,9 @@ export default function HandwritingPanel({
                     ) : canShowReviewPdf ? (
                         <PDFViewer
                             file={pdfFile}
+                            gradeMarks={gradeMarks}
+                            forcePage={target?.region.page}
+                            replay={replay}
                             onLoadSuccess={() => { }}
                             enableDrawing={canEditFeedbackMarkup}
                             readOnlyDrawings={!canEditFeedbackMarkup}

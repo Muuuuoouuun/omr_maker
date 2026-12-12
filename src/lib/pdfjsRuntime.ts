@@ -13,6 +13,9 @@ import type * as PdfJs from "pdfjs-dist/legacy/build/pdf.mjs";
 
 export type PdfJsModule = typeof PdfJs;
 
+// Older CSAT booklets use a non-embedded Gulim font for the copyright line.
+export const PDF_CMAP_OPTIONS = { cMapUrl: "/pdf-cmaps/", cMapPacked: true } as const;
+
 export const PDF_WORKER_ASSETS = {
     pdf: "/pdf.worker.min.mjs",
     reactPdf: "/react-pdf.worker.min.mjs",

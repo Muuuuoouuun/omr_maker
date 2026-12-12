@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useId, useSyncExternalStore } from 'react';
+import PdfGradeMarks from "./PdfGradeMarks";
+import type { PdfGradeMark } from "@/lib/pdfGradeMarks";
 import { Document, Page, pdfjs } from 'react-pdf';
 import { DEFAULT_CHOICE_COUNT, normalizeChoiceCount, type PdfDrawings } from '@/types/omr';
 import { toast } from '@/components/Toast';
@@ -23,7 +25,7 @@ import {
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 import { buildPenCursor, buildHighlighterCursor } from '@/lib/drawingCursors';
-import { pdfWorkerSrc } from '@/lib/pdfjsRuntime';
+import { pdfWorkerSrc, PDF_CMAP_OPTIONS } from '@/lib/pdfjsRuntime';
 import { parseStoredDrawingPath } from '@/lib/drawingPath';
 import { strokeHitTest } from '@/lib/strokeGeometry';
 import {
@@ -85,6 +87,12 @@ interface PDFViewerProps {
     drawings?: PdfDrawings; // per page, array of path strings
     onDrawingsChange?: (page: number, newPaths: string[]) => void;
     // Markers Props
+    replay?: {
+        renderControls: (page: number, paths: string[]) => React.ReactNode;
+        page: number;
+        count: number;
+    };
+    gradeMarks?: PdfGradeMark[];
     markers?: MarkerData[];
     forcePage?: number;
     focusTarget?: PdfFocusTarget | null;
@@ -214,6 +222,8 @@ export default function PDFViewer({
     readOnlyDrawings = false,
     drawings = {},
     onDrawingsChange,
+    gradeMarks,
+    replay,
     markers = [],
     forcePage,
     focusTarget,
@@ -260,6 +270,7 @@ export default function PDFViewer({
     const drawingPopoverId = useId();
     const drawingToggleRef = useRef<HTMLButtonElement>(null);
     const drawingPopoverRef = useRef<HTMLDivElement>(null);
+    const replayCount = readOnlyDrawings && !enableDrawing && replay?.page === pageNumber ? replay.count : undefined;
     const shouldRenderDrawingLayer = enableDrawing || readOnlyDrawings;
     const canEditDrawing = enableDrawing && !readOnlyDrawings;
     const drawingPopoverVisible = isCompactToolbar && drawingPopoverOpen && canEditDrawing && !!file;
@@ -756,7 +767,8 @@ export default function PDFViewer({
         const strokeErasePreview = isDrawingRef.current && activeStrokePageRef.current === pageNumber && activeDrawingModeRef.current === 'eraser'
             && activeEraserModeRef.current === 'stroke' ? eraseDragStrokesRef.current : null;
         const paths = strokeErasePreview ? strokeErasePreview.map(entry => entry.raw) : drawings[pageNumber] || [];
-        paths.forEach(pathStr => {
+        const visiblePaths = replayCount === undefined ? paths : paths.slice(0, replayCount);
+        visiblePaths.forEach(pathStr => {
             const pathData = parseStoredDrawingPath(pathStr);
             if (!pathData) return;
             const mode = pathData.mode;
@@ -773,7 +785,7 @@ export default function PDFViewer({
         // else re-triggers this effect when the parent doesn't re-render — a
         // read-only review could otherwise keep a default-sized, blank overlay
         // and never paint the stored handwriting.
-    }, [pageNumber, drawings, shouldRenderDrawingLayer, effectiveScale, file, eraserWidth, highlighterWidth, drawSmoothPath, pageRenderVersion, containerWidth, redrawVersion]); // Re-render on these changes
+    }, [pageNumber, drawings, replayCount, shouldRenderDrawingLayer, effectiveScale, file, eraserWidth, highlighterWidth, drawSmoothPath, pageRenderVersion, containerWidth, redrawVersion]); // Re-render on these changes
 
     const handleUndo = useCallback(() => {
         if (!canEditDrawing || !onDrawingsChange) return;
@@ -1675,6 +1687,8 @@ export default function PDFViewer({
                     </>}
                 </div>
             )}
+            {readOnlyDrawings && !enableDrawing && replay && drawings[pageNumber]?.length > 0
+                && replay.renderControls(pageNumber, drawings[pageNumber])}
 
             {/* Stage = everything below the toolbar. It positions the drawing
                 popover over the page (no layout height of its own, so opening
@@ -1693,6 +1707,7 @@ export default function PDFViewer({
                     <div ref={pageWrapRef} className="pdf-viewer-page-wrap" style={{ flex: 1, display: 'flex', justifyContent: 'safe center', padding: '2rem', width: '100%' }}>
                         {file ? (
                             <Document
+                                options={PDF_CMAP_OPTIONS}
                                 file={file}
                                 onLoadSuccess={onDocumentLoadSuccess}
                                 onLoadError={handleDocumentLoadError}
@@ -1788,6 +1803,7 @@ export default function PDFViewer({
                                         />
                                     )}
 
+                                    {pdfRenderReady && gradeMarks && <PdfGradeMarks marks={gradeMarks} page={pageNumber} />}
                                     {/* Markers Overlay */}
                                     {markers.filter(m => m.page === pageNumber).map((marker, i) => {
                                         const popupKey = `${pageNumber}-${i}`;

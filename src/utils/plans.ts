@@ -11,6 +11,7 @@ export interface PlanEntitlements {
     pdfExport: boolean;
     reminders: boolean;
     retakeAssignments: boolean;
+    solutionTracking: boolean;
     multiTeacher: boolean;
     organizationDashboard: boolean;
     rolesAndPermissions: boolean;
@@ -56,6 +57,7 @@ const FREE_ENTITLEMENTS: PlanCatalogEntry["entitlements"] = {
     pdfExport: false,
     reminders: false,
     retakeAssignments: false,
+    solutionTracking: false,
     multiTeacher: false,
     organizationDashboard: false,
     rolesAndPermissions: false,
@@ -114,10 +116,11 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
         color: "#0f766e",
         gradient: "linear-gradient(135deg, #0f766e, #0e7490)",
         message: "Manage learning data across the organization.",
-        features: ["무제한 시험", "무제한 학생", "계약 기반 AI 정답 인식", "다중 선생님", "조직 대시보드", "역할/권한", "감사 로그", "SSO/API 준비"],
+        features: ["무제한 시험", "무제한 학생", "계약 기반 AI 정답 인식", "풀이 추적 · 과거 오답 연결", "다중 선생님", "조직 대시보드", "역할/권한", "감사 로그", "SSO/API 준비"],
         limits: { exams: Infinity, students: Infinity, aiRecognition: Infinity },
         entitlements: {
             ...PRO_ENTITLEMENTS,
+            solutionTracking: true,
             multiTeacher: true,
             organizationDashboard: true,
             rolesAndPermissions: true,
@@ -188,6 +191,10 @@ export const PLAN_ENTITLEMENT_COPY: Record<PlanEntitlementKey, PlanEntitlementCo
     retakeAssignments: {
         label: "재추천/재응시 링크",
         description: "틀린 문제와 약점 유형 기반 재응시 링크를 만듭니다.",
+    },
+    solutionTracking: {
+        label: "풀이 추적 · 과거 오답 연결",
+        description: "학생별 풀이 시간과 답안 조작, 관련 오답을 비교하고 보관된 필기를 획 순서대로 확인합니다.",
     },
     multiTeacher: {
         label: "다중 선생님",
