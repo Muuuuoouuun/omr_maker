@@ -1,3 +1,4 @@
+import { strokeTime, validSolutionEvents } from "@/lib/solutionEvents";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { Attempt, QuestionResult } from "@/types/omr";
@@ -27,6 +28,9 @@ export default function SolutionTracking({ attempt, misses, history, historyStat
     const [limit, setLimit] = useState(4);
     const row = misses.find(item => item.questionNumber === number) ?? misses[0];
     const related = useMemo(() => row && relatedMistakes(attempt, row, history), [attempt, row, history]);
+    const events = useMemo(() => (attempt.questionTimings ?? []).flatMap(item =>
+        validSolutionEvents(item.events) ? item.events.map(event => ({ ...event, number: item.questionNumber })) : []
+    ).sort((a, b) => a.order - b.order), [attempt]);
     if (!row || !related) return null;
     const { hints, touches, visits, seconds, timing } = reviewSignals(attempt, row);
     const first = elapsed(attempt.startedAt, timing?.firstVisitedAt);
@@ -51,6 +55,21 @@ export default function SolutionTracking({ attempt, misses, history, historyStat
             <div data-step><small>최종 답안</small><strong>{row.selectedAnswer || "미응답"}{row.correctAnswer && ` · 정답 ${row.correctAnswer}`}</strong></div>
         </div>
         {(first || last) && <small>시험 시작 후 {first && `첫 방문 ${first}`}{first && last && " · "}{last && `마지막 답안 조작 ${last}`}</small>}
+        {!!events.length && <article>
+            <strong>문항 이동과 답안 입력 순서</strong>
+            <small>학생 기기 기록 · 한국 시각 · 문항별 최근 64건 · 단답형은 입력 중인 숫자도 포함합니다.</small>
+            <div style={{ maxHeight: "8rem", overflowY: "auto", lineHeight: 1.9 }}>
+                {events.filter(event => event.kind === "visit").map(event =>
+                    <span key={event.order} style={{ color: event.number === row.questionNumber ? "var(--primary)" : undefined }}>
+                        {event.number}번　</span>)}
+            </div>
+            {events.filter(event => event.number === row.questionNumber).map(event =>
+                <span key={event.order}>
+                    #{event.order} · {strokeTime(event.at)} · {event.kind === "answer"
+                        ? `답안 ${event.value}${!row.answerType && event.value === row.correctAnswer ? " (정답 선택)" : ""}`
+                        : event.kind === "clear" ? "답안 지움" : "문항 열기"}
+                </span>)}
+        </article>}
         {!!hints.length && <ul>{hints.map(hint => <li key={hint}>{hint}</li>)}</ul>}
         <div className={styles.line}>
             <Link href={buildStudentResultHref(attempt.id, "answers", row.questionNumber)}>답안 확인 →</Link>

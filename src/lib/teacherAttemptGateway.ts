@@ -1,3 +1,4 @@
+import { validSolutionEvents } from "@/lib/solutionEvents";
 import {
     attemptFromSupabaseRow,
     examFromSupabaseRow,
@@ -267,7 +268,7 @@ function isQuestionResultProjection(value: unknown): boolean {
             "schemaVersion", "attemptId", "examId", "examTitle", "organizationId", "classId", "assignmentId", "assignmentRevision",
             "studentProfileId", "studentName", "studentId", "groupId", "groupName", "regionId", "regionName",
             "identityType", "questionId", "questionNumber", "canonicalQuestionId", "label", "score", "earnedScore",
-            "selectedAnswer", "correctAnswer", "status", "isCorrect", "isWrong", "isUnanswered", "subject", "unit",
+            "answerType", "selectedAnswer", "correctAnswer", "status", "isCorrect", "isWrong", "isUnanswered", "subject", "unit",
             "concept", "skill", "source", "difficulty", "cognitiveLevel", "mistakeTypes", "prerequisites",
             "expectedTimeSec", "pdfPage", "pdfLocation", "pdfRegion", "passagePdfRegions", "timeSec", "visitCount",
             "revisitCount", "answerChangeCount", "handwritingStrokeCount", "handwritingPage", "retakeSourceAttemptId",
@@ -304,6 +305,7 @@ function isQuestionResultProjection(value: unknown): boolean {
     if (!optionalProjectionField(value, "retakeMode", item => (
         item === "wrong" || item === "similar" || item === "custom"
     ))) return false;
+    if (value.answerType !== undefined && value.answerType !== "numeric") return false;
     if (!["selectedAnswer", "correctAnswer", "pdfPage", "handwritingPage"].every(
         key => optionalProjectionField(value, key, isPositiveSafeInteger),
     )) return false;
@@ -327,7 +329,7 @@ function isQuestionTimingProjection(value: unknown): boolean {
     if (!isPlainRecord(value)
         || !hasOnlyProjectionKeys(value, [
             "questionId", "questionNumber", "totalTimeSec", "visitCount", "revisitCount", "answerChangeCount",
-            "firstVisitedAt", "lastVisitedAt", "lastAnsweredAt",
+            "firstVisitedAt", "lastVisitedAt", "lastAnsweredAt", "events",
         ])
         || !isPositiveSafeInteger(value.questionId)
         || !isPositiveSafeInteger(value.questionNumber)
@@ -335,6 +337,7 @@ function isQuestionTimingProjection(value: unknown): boolean {
         || !isNonNegativeSafeInteger(value.visitCount)
         || !isNonNegativeSafeInteger(value.revisitCount)
         || !isNonNegativeSafeInteger(value.answerChangeCount)) return false;
+    if (value.events !== undefined && !validSolutionEvents(value.events)) return false;
     return ["firstVisitedAt", "lastVisitedAt", "lastAnsweredAt"].every(
         key => optionalProjectionField(value, key, item => !!safeIso(item)),
     );

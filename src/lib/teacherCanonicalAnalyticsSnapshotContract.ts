@@ -267,7 +267,7 @@ const QUESTION_STAT_REQUIRED = [
     "ungradedCount", "wrongCount", "wrongRate",
 ];
 const QUESTION_STAT_OPTIONAL = [
-    "averageTimeSec", "averageVisitCount", "concept", "correctAnswer", "difficulty", "expectedTimeSec",
+    "answerType", "averageTimeSec", "averageVisitCount", "concept", "correctAnswer", "difficulty", "expectedTimeSec",
     "label", "mistakeTypes", "source", "timeOverExpectedRate", "topWrongOption", "unit",
 ];
 
@@ -287,8 +287,10 @@ function validQuestionStat(value: unknown): value is ExamQuestionResultStat {
     for (const key of ["correctRate", "wrongRate", "unansweredRate", "revisitRate"]) {
         if (!finite(row[key]) || Number(row[key]) < 0 || Number(row[key]) > 100) return false;
     }
+    if (row.answerType !== undefined && row.answerType !== "numeric") return false;
+    const maxAnswer = row.answerType === "numeric" ? 999 : 5;
     const optionCounts = ownDataRecord(row.optionCounts);
-    if (!optionCounts || !Object.entries(optionCounts).every(([key, count]) => /^[1-5]$/.test(key) && Number.isSafeInteger(count) && Number(count) >= 0)) return false;
+    if (!optionCounts || !Object.entries(optionCounts).every(([key, count]) => /^[1-9]\d{0,2}$/.test(key) && Number(key) <= maxAnswer && Number.isSafeInteger(count) && Number(count) >= 0)) return false;
     for (const key of ["averageTimeSec", "averageVisitCount", "expectedTimeSec"] as const) {
         if (row[key] !== undefined && (!finite(row[key]) || Number(row[key]) < 0)) return false;
     }
@@ -299,14 +301,14 @@ function validQuestionStat(value: unknown): value is ExamQuestionResultStat {
         if (row[key] !== undefined && !boundedString(row[key], 512)) return false;
     }
     if (row.correctAnswer !== undefined
-        && (!Number.isSafeInteger(row.correctAnswer) || Number(row.correctAnswer) < 1 || Number(row.correctAnswer) > 5)) return false;
+        && (!Number.isSafeInteger(row.correctAnswer) || Number(row.correctAnswer) < 1 || Number(row.correctAnswer) > maxAnswer)) return false;
     if (row.difficulty !== undefined && !["easy", "medium", "hard", "killer"].includes(String(row.difficulty))) return false;
     if (row.mistakeTypes !== undefined
         && (!denseArray(row.mistakeTypes, 100) || !row.mistakeTypes.every(item => boundedString(item, 512)))) return false;
     if (row.topWrongOption !== undefined) {
         const top = ownDataRecord(row.topWrongOption);
         if (!top || !exactKeys(top, ["count", "option", "rate"])
-            || !Number.isSafeInteger(top.option) || Number(top.option) < 1 || Number(top.option) > 5
+            || !Number.isSafeInteger(top.option) || Number(top.option) < 1 || Number(top.option) > maxAnswer
             || !Number.isSafeInteger(top.count) || Number(top.count) < 0 || Number(top.count) > Number(row.wrongCount)
             || !finite(top.rate) || Number(top.rate) < 0 || Number(top.rate) > 100) return false;
     }

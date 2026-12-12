@@ -163,6 +163,7 @@ export interface ExamQuestionResultStat {
     source?: string;
     expectedTimeSec?: number;
     score: number;
+    answerType?: "numeric";
     correctAnswer?: number;
     difficulty?: QuestionResult["difficulty"];
     mistakeTypes?: string[];
@@ -1096,6 +1097,7 @@ export function buildStudentReviewQuestionSnapshot(exam: Exam, attempt: Attempt)
             ...(result.label ? { label: result.label } : {}),
             score: result.score,
             ...(result.correctAnswer ? { answer: result.correctAnswer } : {}),
+            ...(result.answerType ? { answerType: result.answerType } : {}),
             choices: largestChoice > 4 ? 5 : 4,
             tags: {
                 ...(result.subject ? { subject: result.subject } : {}),
@@ -1713,6 +1715,7 @@ export function buildExamQuestionResultStats(
                     source: result.source,
                     expectedTimeSec: result.expectedTimeSec,
                     score: result.score,
+                    ...(result.answerType ? { answerType: result.answerType } : {}),
                     correctAnswer: result.correctAnswer,
                     difficulty: result.difficulty,
                     mistakeTypes: result.mistakeTypes,
@@ -1806,6 +1809,7 @@ export function buildExamQuestionResultStats(
             source: stat.source,
             expectedTimeSec: stat.expectedTimeSec,
             score: stat.score,
+            ...(stat.answerType ? { answerType: stat.answerType } : {}),
             correctAnswer: stat.correctAnswer,
             difficulty: stat.difficulty,
             mistakeTypes: stat.mistakeTypes,

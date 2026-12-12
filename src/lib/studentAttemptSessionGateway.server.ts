@@ -262,7 +262,7 @@ function validAnswers(value: unknown): boolean {
         && Object.keys(value).length <= MAX_SESSION_ITEMS
         && jsonSize(value) <= 65_536
         && Object.entries(value).every(([key, answer]) => validAnswerKey(key)
-            && Number.isInteger(answer) && Number(answer) >= 1 && Number(answer) <= 5);
+            && Number.isInteger(answer) && Number(answer) >= 1 && Number(answer) <= 999);
 }
 
 /** A student can save response text, never impersonate a teacher's review. */

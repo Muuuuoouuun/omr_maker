@@ -1,3 +1,4 @@
+import { withEvidenceCoordinates } from "./questionResultBuilder";
 import { evaluateExamAccess, verifyExamPin } from "@/lib/examAccess";
 import { attemptOwnedBy, ownerStudentId } from "@/lib/studentExamCore";
 import { buildServerAttempt, RequiredSubQuestionAnswersError } from "@/lib/studentExamServerGrading";
@@ -81,7 +82,7 @@ export async function openStudentAttemptSessionService(
         retake: params.authorization?.retake,
         examQuestionIds: exam.questions.map(question => question.id),
         examUpdatedAt: exam.updatedAt,
-        gradingSnapshot: exam,
+        gradingSnapshot: { ...exam, questions: exam.questions.map(withEvidenceCoordinates) },
         durationSeconds: Math.max(60, Math.min(12 * 60 * 60, Math.round((exam.durationMin ?? 50) * 60))),
         examEndsAt: exam.endAt,
         newLeaseTokenHash: leaseTokenHash(input.leaseToken, params.secret),

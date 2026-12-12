@@ -46,6 +46,7 @@ export interface StudentAttemptRecord {
 
 export interface StudentAttemptQuestionResult extends ServerGradedQuestionReceipt {
     /** Immutable grading evidence is included only in an authorized owner detail. */
+    answerType?: "numeric";
     correctAnswer?: number;
     assignmentRevision?: number;
     canonicalQuestionId?: string;
@@ -135,11 +136,12 @@ function validReviewRegion(value: unknown): boolean {
 function validReviewQuestion(value: unknown): boolean {
     const question = ownReviewRecord(value);
     if (!question || !exactReviewKeys(question, ["id", "number"], [
-        "answer", "choices", "explanation", "label", "passagePdfRegions", "pdfLocation", "pdfRegion", "score", "tags",
+        "answer", "answerType", "choices", "explanation", "label", "passagePdfRegions", "pdfLocation", "pdfRegion", "score", "tags",
     ])) return false;
     if (!Number.isSafeInteger(question.id) || Number(question.id) <= 0
         || !Number.isSafeInteger(question.number) || Number(question.number) <= 0
         || (question.answer !== undefined && (!Number.isSafeInteger(question.answer) || Number(question.answer) <= 0))
+        || (question.answerType !== undefined && question.answerType !== "numeric")
         || (question.choices !== undefined && question.choices !== 4 && question.choices !== 5)
         || (question.score !== undefined && (!reviewFinite(question.score) || Number(question.score) < 0))
         || (question.label !== undefined && !reviewString(question.label, 512))
@@ -174,7 +176,7 @@ function validReviewQuestion(value: unknown): boolean {
 const RESULT_OPTIONAL_KEYS = [
     "assignmentRevision", "canonicalQuestionId", "cognitiveLevel", "concept", "correctAnswer", "difficulty",
     "expectedTimeSec", "label", "mistakeTypes", "passagePdfRegions", "pdfLocation", "pdfRegion", "prerequisites",
-    "selectedAnswer", "skill", "source", "subject", "unit",
+    "answerType", "selectedAnswer", "skill", "source", "subject", "unit",
 ] as const;
 
 function validTrustedQuestionResult(value: unknown): boolean {
@@ -186,7 +188,7 @@ function validTrustedQuestionResult(value: unknown): boolean {
         || !reviewFinite(result.earnedScore) || Number(result.earnedScore) < 0 || Number(result.earnedScore) > Number(result.score)
         || !["correct", "wrong", "unanswered", "ungraded"].includes(String(result.status))) return false;
     for (const key of ["selectedAnswer", "correctAnswer"] as const) {
-        if (result[key] !== undefined && (!Number.isSafeInteger(result[key]) || Number(result[key]) < 1 || Number(result[key]) > 5)) return false;
+        if (result[key] !== undefined && (!Number.isSafeInteger(result[key]) || Number(result[key]) < 1 || Number(result[key]) > (result.answerType === "numeric" ? 999 : 5))) return false;
     }
     if (result.assignmentRevision !== undefined
         && (!Number.isSafeInteger(result.assignmentRevision) || Number(result.assignmentRevision) <= 0)) return false;
@@ -288,7 +290,8 @@ export function studentTrustedOfficialReviewFromUnknown(value: unknown): Student
                 || !reviewFinite(question.score) || Number(question.score) !== Number(result.score)) return null;
             questionIds.add(questionId);
             resultIds.add(resultId);
-            const choices = question.choices === 5 ? 5 : 4;
+            if (question.answerType !== result.answerType) return null;
+            const choices = question.answerType === "numeric" ? 999 : question.choices === 5 ? 5 : 4;
             const selected = result.selectedAnswer;
             const correct = result.correctAnswer;
             const status = result.status;
@@ -370,6 +373,7 @@ function safeQuestionResult(
     return {
         questionId: result.questionId,
         questionNumber: result.questionNumber,
+        ...(result.answerType ? { answerType: result.answerType } : {}),
         ...(typeof result.selectedAnswer === "number" ? { selectedAnswer: result.selectedAnswer } : {}),
         score: result.score,
         earnedScore: result.earnedScore,
@@ -472,6 +476,7 @@ export function attemptFromStudentAttemptRecord(record: StudentAttemptRecord): A
             label: result.label,
             questionId: result.questionId,
             questionNumber: result.questionNumber,
+            ...(result.answerType ? { answerType: result.answerType } : {}),
             score: result.score,
             earnedScore: result.earnedScore,
             selectedAnswer: result.selectedAnswer,
@@ -536,6 +541,7 @@ export function studentAttemptReviewExamFromExam(exam: Exam): StudentAttemptRevi
             ...(question.label ? { label: question.label } : {}),
             ...(question.tags ? { tags: question.tags } : {}),
             ...(question.explanation ? { explanation: question.explanation } : {}),
+            ...(question.answerType === "numeric" ? { answerType: "numeric" as const } : {}),
             ...(question.choices ? { choices: question.choices } : {}),
             ...(question.pdfLocation ? { pdfLocation: question.pdfLocation } : {}),
             ...(question.pdfRegion ? { pdfRegion: question.pdfRegion } : {}),

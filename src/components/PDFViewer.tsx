@@ -1,5 +1,6 @@
 "use client";
 
+import NumericAnswer from "@/components/NumericAnswer";
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useId, useSyncExternalStore } from 'react';
 import PdfGradeMarks from "./PdfGradeMarks";
 import type { PdfGradeMark } from "@/lib/pdfGradeMarks";
@@ -55,6 +56,7 @@ interface MarkerData {
     questionId?: number;
     currentAnswer?: number;
     onAnswer?: (option: number) => void;
+    answerType?: "numeric";
     optionsCount?: number;
 }
 
@@ -85,6 +87,7 @@ interface PDFViewerProps {
     enableDrawing?: boolean;
     readOnlyDrawings?: boolean;
     drawings?: PdfDrawings; // per page, array of path strings
+    recordStrokeTime?: boolean;
     onDrawingsChange?: (page: number, newPaths: string[]) => void;
     // Markers Props
     replay?: {
@@ -221,6 +224,7 @@ export default function PDFViewer({
     allowWritingZone = false,
     readOnlyDrawings = false,
     drawings = {},
+    recordStrokeTime,
     onDrawingsChange,
     gradeMarks,
     replay,
@@ -1173,6 +1177,7 @@ export default function PDFViewer({
             }
 
             const newPath = {
+                ...(recordStrokeTime && e ? { completedAt: Math.round(performance.timeOrigin + e.timeStamp) } : {}),
                 mode: pointerDrawingMode,
                 color: getDrawingColor(pointerDrawingMode),
                 width: getDrawingWidth(pointerDrawingMode),
@@ -1899,7 +1904,9 @@ export default function PDFViewer({
                                                             }}
                                                             onClick={(e) => e.stopPropagation()}
                                                         >
-                                                            {Array.from({ length: optsCount }, (_, j) => {
+                                                            {marker.answerType === "numeric" ? <NumericAnswer number={marker.label}
+                                                                value={marker.currentAnswer} onChange={marker.onAnswer} />
+                                                                : Array.from({ length: optsCount }, (_, j) => {
                                                                 const optNum = j + 1;
                                                                 const thisMarked = marker.currentAnswer === optNum;
                                                                 return (

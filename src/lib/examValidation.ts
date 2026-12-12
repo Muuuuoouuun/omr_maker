@@ -1,4 +1,4 @@
-import { questionChoiceCount, questionWeight } from "@/types/omr";
+import { questionAnswerMax, questionWeight } from "@/types/omr";
 import type { Exam, Question } from "@/types/omr";
 import { isValidExamPin } from "@/lib/examAccess";
 import { estimateSubQuestionSeconds, MAX_SUB_QUESTIONS_PER_QUESTION, MAX_SUB_QUESTION_LENGTH } from "@/lib/subQuestions";
@@ -99,7 +99,8 @@ export function validateExamDraft(input: ExamValidationInput): ExamValidationSum
     }
 
     const invalidChoiceIds = questions
-        .filter(question => question.choices !== undefined && question.choices !== 4 && question.choices !== 5)
+        .filter(question => (question.choices !== undefined && question.choices !== 4 && question.choices !== 5)
+            || (question.answerType !== undefined && question.answerType !== "numeric"))
         .map(question => question.id);
     if (invalidChoiceIds.length > 0) {
         errors.push(issue("error", "invalid_choice_counts", "선택지 수는 4개 또는 5개여야 합니다.", invalidChoiceIds));
@@ -108,11 +109,11 @@ export function validateExamDraft(input: ExamValidationInput): ExamValidationSum
     const outOfRangeAnswerIds = questions
         .filter(question => {
             if (question.answer === undefined || question.answer === null) return false;
-            return !Number.isInteger(question.answer) || question.answer < 1 || question.answer > questionChoiceCount(question);
+            return !Number.isInteger(question.answer) || question.answer < 1 || question.answer > questionAnswerMax(question);
         })
         .map(question => question.id);
     if (outOfRangeAnswerIds.length > 0) {
-        errors.push(issue("error", "answer_out_of_range", "정답은 1부터 선택지 수까지의 정수여야 합니다.", outOfRangeAnswerIds));
+        errors.push(issue("error", "answer_out_of_range", "객관식은 보기 범위, 단답형은 1~999의 자연수를 입력하세요.", outOfRangeAnswerIds));
     }
 
     const invalidScoreIds = questions
@@ -173,7 +174,7 @@ export function validateExamDraft(input: ExamValidationInput): ExamValidationSum
     }
 
     const answeredCount = questions.filter(question => Number.isInteger(question.answer)
-        && Number(question.answer) >= 1 && Number(question.answer) <= questionChoiceCount(question)).length;
+        && Number(question.answer) >= 1 && Number(question.answer) <= questionAnswerMax(question)).length;
     const taggedCount = questions.filter(question => question.tags?.concept || question.label).length;
     const pdfLinkedQuestions = questions.filter(question => question.pdfLocation || question.pdfRegion);
     const pdfLinkedCount = pdfLinkedQuestions.length;

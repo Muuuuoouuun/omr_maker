@@ -1,4 +1,4 @@
-import { questionChoiceCount, type Question } from "@/types/omr";
+import { questionAnswerMax, questionChoiceCount, type Question } from "@/types/omr";
 
 /** Explicit blank marker retained alongside 0 compatibility. */
 export const FAST_ANSWER_BLANK = "-";
@@ -9,6 +9,15 @@ export type FastAnswerInputResult =
 
 /** Each digit is one question. Separators are ignored; 0/- keep a blank slot. */
 export function parseFastAnswerInput(value: string, questions: Question[]): FastAnswerInputResult {
+    if (questions.some(question => question.answerType === "numeric")) {
+        const tokens = value.trim() ? value.trim().split(/[\s,;]+/) : [];
+        if (tokens.length > questions.length) return { ok: false, message: "문항 수보다 정답 칸이 많습니다." };
+        const answers = tokens.map(token => token === "-" || token === "0" ? undefined : Number(token));
+        const index = tokens.findIndex((token, i) => token !== "-" && token !== "0"
+            && (!/^[1-9]\d{0,2}$/.test(token) || Number(token) > questionAnswerMax(questions[i])));
+        if (index >= 0) return { ok: false, message: `${questions[index].number}번은 1~${questionAnswerMax(questions[index])}입니다. 문항마다 공백으로 구분하세요.` };
+        return { ok: true, answers };
+    }
     const compact = value.replace(/[\s,;]+/g, "");
     if (/[^1-5\-0]/.test(compact)) {
         return { ok: false, message: "정답은 1~5, 빈 문항은 0 또는 -로 입력하세요. 잘못된 입력은 적용하지 않았습니다." };

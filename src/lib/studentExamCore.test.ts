@@ -253,7 +253,7 @@ describe("studentExamCore", () => {
             questions: [{
                 ...EXAM.questions[0],
                 subQuestions: [{ schemaVersion: 1, id: 'reason', prompt: '근거를 쓰세요.', kind: 'free_text', required: true, maxLength: 20 }],
-            }],
+            }, EXAM.questions[1]],
         };
         expect(() => buildServerAttempt(INPUT, exam, GUEST, 'att-manual-missing', '2026-07-01T01:30:00.000Z'))
             .toThrow('REQUIRED_SUB_QUESTIONS_MISSING');

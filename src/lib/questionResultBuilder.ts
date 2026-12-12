@@ -1,6 +1,23 @@
 import { questionWeight, type Attempt, type Exam, type Question, type QuestionResult, type QuestionResultStatus } from "@/types/omr";
 import { canonicalQuestionIdFor } from "@/lib/questionBank";
 
+/** The canonical PostgreSQL and JS evidence encoders accept six decimal places. */
+export function evidencePosition<T extends { x: number; y: number; width?: number; height?: number }>(point: T): T {
+    const round = (value: number) => Number(value.toFixed(6));
+    return { ...point, x: round(point.x), y: round(point.y),
+        ...(point.width !== undefined ? { width: round(point.width) } : {}),
+        ...(point.height !== undefined ? { height: round(point.height) } : {}) };
+}
+
+export function withEvidenceCoordinates(question: Question): Question {
+    return {
+        ...question,
+        ...(question.pdfLocation ? { pdfLocation: evidencePosition(question.pdfLocation) } : {}),
+        ...(question.pdfRegion ? { pdfRegion: evidencePosition(question.pdfRegion) } : {}),
+        ...(question.passagePdfRegions ? { passagePdfRegions: question.passagePdfRegions.map(evidencePosition) } : {}),
+    };
+}
+
 function roundScore(value: number): number {
     return Math.round((value + Number.EPSILON) * 100) / 100;
 }
@@ -60,6 +77,7 @@ export function buildQuestionResults(exam: Exam, attempt: Attempt): QuestionResu
             identityType: attempt.identityType,
             questionId: question.id,
             questionNumber: question.number,
+            ...(question.answerType === "numeric" ? { answerType: "numeric" as const } : {}),
             canonicalQuestionId: canonicalQuestionIdFor(exam.id, question.id),
             label: question.label,
             score,
@@ -81,9 +99,9 @@ export function buildQuestionResults(exam: Exam, attempt: Attempt): QuestionResu
             prerequisites: question.tags?.prerequisites ? [...question.tags.prerequisites] : undefined,
             expectedTimeSec: question.tags?.expectedTimeSec,
             pdfPage: question.pdfRegion?.page || question.pdfLocation?.page,
-            pdfLocation: question.pdfLocation,
-            pdfRegion: question.pdfRegion,
-            passagePdfRegions: question.passagePdfRegions,
+            pdfLocation: question.pdfLocation && evidencePosition(question.pdfLocation),
+            pdfRegion: question.pdfRegion && evidencePosition(question.pdfRegion),
+            passagePdfRegions: question.passagePdfRegions?.map(evidencePosition),
             timeSec: timing?.totalTimeSec,
             visitCount: timing?.visitCount,
             revisitCount: timing?.revisitCount,

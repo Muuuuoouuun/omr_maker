@@ -447,6 +447,7 @@ async function runSqlMatrix(
     psqlFile("supabase/solapi-reminder-assertions.sql");
     psqlFile("supabase/remediation-assertions.sql");
     psqlFile("supabase/student-mistake-notes-assertions.sql");
+    psqlFile("supabase/numeric-answer-assertions.sql");
     psqlFile("supabase/kakao-reminder-entitlement-concurrency-lock.sql");
     psqlFile("supabase/individual-student-assignments-assertions.sql");
     psqlFile("supabase/teacher-force-finish-compact-assertions.sql");
@@ -477,6 +478,7 @@ async function runSqlMatrix(
     psqlFile("supabase/permanent-demo-assertions.sql");
     psqlFile("supabase/remediation-assertions.sql");
     psqlFile("supabase/student-mistake-notes-assertions.sql");
+    psqlFile("supabase/numeric-answer-assertions.sql");
     releaseProofReports.push(releaseProofReport(psqlFile("supabase/initial-operations-release-proof-assertions.sql", [], {
         capture: true,
         variables: ["release_proof_phase=rollback_asserted"],
@@ -492,6 +494,7 @@ async function runSqlMatrix(
     psqlFile("supabase/live-test-assertions.sql");
     psqlFile("supabase/remediation-assertions.sql");
     psqlFile("supabase/student-mistake-notes-assertions.sql");
+    psqlFile("supabase/numeric-answer-assertions.sql");
     psqlFile("supabase/roster-snapshot-cas-assertions.sql");
     psqlFile("supabase/roster-snapshot-timezone-assertions.sql");
     psqlFile("supabase/teacher-notification-summary-assertions.sql");

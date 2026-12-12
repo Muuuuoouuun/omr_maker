@@ -169,7 +169,9 @@ function definitionTuple(row: QuestionResult): readonly unknown[] {
         || (correctAnswer !== undefined && (!Number.isSafeInteger(correctAnswer) || Number(correctAnswer) <= 0))) {
         throw invalid("definition");
     }
-    return [questionId, questionNumber, score, correctAnswer ?? null];
+    const answerType = optionalOwnDataValue(row, "answerType");
+    if (answerType !== undefined && answerType !== "numeric") throw invalid("answerType");
+    return [questionId, questionNumber, score, correctAnswer ?? null, ...(answerType ? [answerType] : [])];
 }
 
 export function buildCanonicalQuestionResultManifest(
@@ -189,6 +191,7 @@ export function buildCanonicalExamDefinitionManifest(
     return buildCanonicalQuestionResultManifest(exam.questions.map(question => ({
         questionId: question.id,
         questionNumber: question.number,
+        ...(question.answerType === "numeric" ? { answerType: "numeric" as const } : {}),
         score: question.score || 0,
         ...(typeof question.answer === "number" ? { correctAnswer: question.answer } : {}),
     } as QuestionResult)));
@@ -231,7 +234,11 @@ export function buildCanonicalQuestionResultEvidence(
 ): CanonicalQuestionResultEvidence {
     const rows = stableRows(questionResults);
     const manifest = buildCanonicalQuestionResultManifest(rows);
-    const evidenceRows = rows.map(row => FULL_RESULT_FIELDS.map(field => optionalOwnDataValue(row, field) ?? null));
+    // Preserve the exact tuple for all existing multiple-choice evidence.
+    const evidenceRows = rows.map(row => [
+        ...FULL_RESULT_FIELDS.map(field => optionalOwnDataValue(row, field) ?? null),
+        ...(optionalOwnDataValue(row, "answerType") === "numeric" ? ["numeric"] : []),
+    ]);
     return {
         ...manifest,
         questionResultsFullEvidenceHash: hash(EVIDENCE_DOMAIN, [evidenceScopeTuple(scope), evidenceRows]),

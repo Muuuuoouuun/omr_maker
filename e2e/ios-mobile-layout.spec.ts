@@ -333,8 +333,8 @@ async function seedTeacherExamDetail(page: Page) {
     });
 }
 
-async function seedSolveExam(page: Page, options: { withoutPdf?: boolean } = {}) {
-    await page.addInitScript(({ examId, pdfData, studentId }) => {
+async function seedSolveExam(page: Page, options: { withoutPdf?: boolean; numeric?: boolean } = {}) {
+    await page.addInitScript(({ examId, pdfData, studentId, numeric }) => {
         const session = {
             createdAt: "2026-08-05T00:00:00.000Z",
             groupId: "iphone-solve-class",
@@ -356,7 +356,8 @@ async function seedSolveExam(page: Page, options: { withoutPdf?: boolean } = {})
             questions: Array.from({ length: 4 }, (_, index) => ({
                 id: index + 1,
                 number: index + 1,
-                answer: (index % 4) + 1,
+                answer: numeric && index === 0 ? 169 : (index % 4) + 1,
+                ...(numeric && index === 0 ? { answerType: "numeric" } : {}),
                 choices: 4,
                 score: 25,
                 label: `긴 지문 핵심 근거 찾기 ${index + 1}`,
@@ -369,6 +370,7 @@ async function seedSolveExam(page: Page, options: { withoutPdf?: boolean } = {})
         window.sessionStorage.setItem("omr_student_session", JSON.stringify(session));
     }, {
         examId: SOLVE_EXAM_ID,
+        numeric: options.numeric,
         pdfData: options.withoutPdf ? undefined : SAMPLE_PDF_DATA_URL,
         studentId: SOLVE_STUDENT_ID,
     });
@@ -503,6 +505,32 @@ test.describe("iPhone WebKit mobile layout", () => {
         await page.keyboard.press("Escape");
         await expect(dialog).toBeHidden();
         await expect(trigger).toBeFocused();
+    });
+
+    test("numeric answer input records edits without shifting the following choices", async ({ page }) => {
+        await seedSolveExam(page, { numeric: true });
+        await page.goto(`/solve/${SOLVE_EXAM_ID}`);
+        await continueSolveEntryIfPresent(page);
+        const input = page.locator(".q-card").getByRole("textbox", { name: /1번 단답형/ });
+        await expect(input).toBeVisible({ timeout: 20_000 });
+        await input.fill("169");
+        await expect(input).toHaveValue("169");
+        await input.fill("1000");
+        await expect(input).toHaveValue("169");
+        await input.fill("");
+        await expect(input).toHaveValue("");
+        await input.fill("2");
+        await expect.poll(() => page.evaluate(() => {
+            for (const key of Object.keys(localStorage)) {
+                if (!key.startsWith("omr_draft:v2:")) continue;
+                const events = JSON.parse(localStorage.getItem(key) ?? "{}").timings?.[1]?.events;
+                if (events) return events.flatMap((event: { kind: string; value?: number }) =>
+                    event.kind === "visit" ? [] : [event.value ?? "clear"]);
+            }
+            return [];
+        })).toEqual([169, "clear", 2]);
+        await expect(page.locator(".q-card").nth(1).getByRole("radio")).toHaveCount(4);
+        await expectNoDocumentHorizontalOverflow(page);
     });
 
     test("seeded solve route keeps solve and PDF controls reachable without overflow", async ({ page }) => {
@@ -994,7 +1022,7 @@ test.describe("iPhone WebKit mobile layout", () => {
         await page.goto("/student/history");
 
         const identity = page.getByText(`${STUDENT_NAME} · 아이폰 모바일 학습반`, { exact: true });
-        const status = page.getByText("응시 완료 1회 · 재시험 회복 0회", { exact: true });
+        const status = page.getByText("응시 완료 1회 · 재시험 응시 0회", { exact: true });
         const completedTitle = page.getByRole("heading", { name: COMPLETED_EXAM_TITLE });
         const primaryAction = page.locator(`a[href="/student/review/${STUDENT_ATTEMPT_ID}"]`);
         const secondarySummary = page.getByRole("region", { name: "시험 기록 요약" });

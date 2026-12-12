@@ -1,3 +1,4 @@
+import { sanitizeQuestionTimings, validateGradingAnswers } from "@/lib/answerValidation";
 import type { Attempt, Exam, MissingRequiredSubQuestion, StoredPlanKey } from "@/types/omr";
 import { gradeAttempt } from "@/types/omr";
 import { buildCanonicalQuestionResultEvidence } from "@/lib/canonicalQuestionResultManifest";
@@ -53,7 +54,9 @@ export function buildServerAttempt(
         throw new Error("INVALID_ASSIGNMENT_GENERATION");
     }
     const scope = resolveRetakeScope(exam, input.retake);
-    const graded = gradeAttempt(scope.questions, input.answers);
+    const validated = validateGradingAnswers(scope.questions, input.answers);
+    if (validated.error) throw new Error(validated.error);
+    const graded = gradeAttempt(scope.questions, validated.answers);
     const subQuestionAnswers = sanitizeSubQuestionAnswersForQuestions(scope.questions, input.subQuestionAnswers, finishedAtIso);
     const missingRequiredSubQuestions = findMissingRequiredSubQuestions(scope.questions, subQuestionAnswers);
     if (!input.autoSubmitted && missingRequiredSubQuestions.length > 0) {
@@ -80,7 +83,7 @@ export function buildServerAttempt(
         finishedAt: finishedAtIso,
         score: graded.earnedScore,
         totalScore: graded.totalScore,
-        answers: input.answers,
+        answers: validated.answers,
         subQuestionAnswers: Object.keys(subQuestionAnswers).length > 0 ? subQuestionAnswers : undefined,
         missingRequiredSubQuestions: input.autoSubmitted && missingRequiredSubQuestions.length > 0
             ? missingRequiredSubQuestions
@@ -88,7 +91,7 @@ export function buildServerAttempt(
         status: "completed",
         autoSubmitted: input.autoSubmitted,
         tabFociLostCount: input.tabFociLostCount,
-        questionTimings: input.questionTimings,
+        questionTimings: sanitizeQuestionTimings(input.questionTimings, scope.questions),
         focusLossEvents: input.focusLossEvents,
         drawings: premium.handwritingArchive ? input.drawings : undefined,
         drawingsRef: premium.handwritingArchive ? input.drawingsRef : undefined,
