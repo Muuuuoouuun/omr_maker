@@ -202,6 +202,7 @@ function ownedRemoteHandwritingRef(attempt: Attempt, session: StudentServerSessi
 export async function listStudentAttemptsWithGateway(
     client: StudentAttemptReadGatewayClient,
     session: StudentServerSession,
+    includeNotebook = false,
 ): Promise<StudentAttemptListResult> {
     const rows: unknown[] = [];
     const ceiling = INITIAL_OPERATIONS_LIMITS.studentAttempts;
@@ -242,19 +243,31 @@ export async function listStudentAttemptsWithGateway(
     }
 
     const attempts = [];
+    const originals = new Map<string, Attempt>();
     for (const row of rows) {
         const attempt = parseScopedAttempt(row, session, true);
         const safeAttempt = attempt ? studentAttemptRecordFromAttempt(attempt) : null;
         if (!safeAttempt) {
             return { status: "service_unavailable", error: "Invalid scoped student attempt" };
         }
+        if (includeNotebook && attempt && !attempt.questionResultsSource) originals.set(attempt.id, attempt);
         attempts.push(safeAttempt);
     }
     attempts.sort((left, right) => {
         const byFinishedAt = Date.parse(right.finishedAt) - Date.parse(left.finishedAt);
         return byFinishedAt || left.id.localeCompare(right.id);
     });
-    return { status: "loaded", attempts };
+    if (!includeNotebook) return { status: "loaded", attempts };
+    // Compare before stripping answer keys. Only the IDs of verified links leave the server.
+    const comparableRetakeIds: string[] = [];
+    for (const attempt of originals.values()) {
+        if (!attempt.retake) continue;
+        const source = originals.get(attempt.retake.sourceAttemptId);
+        if (source && source.id !== attempt.id && buildAttemptRetakeRecovery(fallbackReviewExam(source), attempt, source)) {
+            comparableRetakeIds.push(attempt.id);
+        }
+    }
+    return { status: "loaded", attempts, comparableRetakeIds };
 }
 
 async function readRelatedRecovery(

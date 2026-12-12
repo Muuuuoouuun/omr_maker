@@ -9,7 +9,7 @@ import OMRPreview from "@/components/OMRPreview";
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import type { PDFDocumentLoadingTask } from "pdfjs-dist";
-import { loadPdfJs } from "@/lib/pdfjsRuntime";
+import { loadPdfJs, PDF_CMAP_OPTIONS } from "@/lib/pdfjsRuntime";
 import TeacherLogoutButton from "@/components/TeacherLogoutButton";
 import TeacherSessionChip from "@/components/TeacherSessionChip";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -2280,7 +2280,7 @@ function CreateOMRPageInner() {
             if (!isCurrentRun()) return;
             const arrayBuffer = await pdfFile.arrayBuffer();
             if (!isCurrentRun()) return;
-            pdfLoadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+            pdfLoadingTask = pdfjsLib.getDocument({ ...PDF_CMAP_OPTIONS, data: arrayBuffer });
             const pdf = await pdfLoadingTask.promise;
             if (!isCurrentRun()) return;
 

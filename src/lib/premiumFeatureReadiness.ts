@@ -33,6 +33,7 @@ export const BILLING_ENTITLEMENT_KEYS = [
     "studentGrowthReports",
     "pdfExport",
     "reminders",
+    "solutionTracking",
     "multiTeacher",
     "organizationDashboard",
     "rolesAndPermissions",
@@ -82,6 +83,7 @@ export const PREMIUM_FEATURE_READINESS: Record<PlanEntitlementKey, PremiumFeatur
     },
     advancedAnalytics: { status: "available" },
     advancedQuestionDesign: { status: "available" },
+    solutionTracking: { status: "available" },
     studentGrowthReports: { status: "available" },
     csvExport: { status: "available" },
     pdfExport: {
@@ -191,6 +193,7 @@ export const BILLING_PLAN_FEATURES: Record<PlanKey, readonly BillingPlanFeature[
     ],
     academy: [
         { label: "Pro 제공 기능 포함", status: "available" },
+        { label: "풀이 추적 · 과거 오답 연결", status: "available" },
         { label: "무제한 학생 · 계약 기반 AI", status: "planned" },
         { label: "다중 교사 워크스페이스", status: "planned" },
         { label: "조직 대시보드", status: "planned" },

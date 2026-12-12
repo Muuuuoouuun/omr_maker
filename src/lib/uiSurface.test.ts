@@ -1873,7 +1873,7 @@ describe("service UI surface", () => {
         expect(studentDashboard).toContain("attempt => !attempt.retakeSourceAttemptId");
         expect(studentDashboard).toContain("attempt => !!attempt.retakeSourceAttemptId");
         expect(studentHistory).toContain("원시험 응시");
-        expect(studentHistory).toContain("재시험 회복");
+        expect(studentHistory).toContain("재시험 응시");
         expect(studentHistory).toContain("재시험 {attempt.retake.questionIds.length}문항");
         expect(studentAnalyticsTab).toContain("원시험 점수 추이");
         expect(studentAnalyticsTab).toContain("재시험 회복 기록");

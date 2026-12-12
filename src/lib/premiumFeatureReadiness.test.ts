@@ -135,8 +135,10 @@ describe("premium feature readiness", () => {
         });
     });
 
-    it("labels every Academy-only plan-card promise as planned", () => {
-        const academyPromises = BILLING_PLAN_FEATURES.academy.filter(feature => feature.label !== "Pro 제공 기능 포함");
+    it("only advertises delivered Academy features", () => {
+        const available = BILLING_PLAN_FEATURES.academy.filter(feature => feature.status === "available");
+        expect(available.map(feature => feature.label)).toEqual(["Pro 제공 기능 포함", "풀이 추적 · 과거 오답 연결"]);
+        const academyPromises = BILLING_PLAN_FEATURES.academy.filter(feature => !available.includes(feature));
         expect(academyPromises.length).toBeGreaterThan(0);
         expect(academyPromises.every(feature => feature.status === "planned")).toBe(true);
     });

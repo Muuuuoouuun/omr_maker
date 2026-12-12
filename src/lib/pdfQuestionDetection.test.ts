@@ -8,6 +8,29 @@ import {
 } from "./pdfQuestionDetection";
 
 describe("pdf question detection", () => {
+    it("keeps a question beside a split passage range stronger than a later numbered list", () => {
+        const items = ["[", "1", "～", "3", "]", "다음 글을 읽으시오."].map((str, i) =>
+            ({ str, x: 0.1 + i * 0.015, y: 0.202 }));
+        const first = detectQuestionLocationsFromText([
+            ...items, { str: "2.", x: 0.518, y: 0.202 }, { str: "설명으로 적절한 것은?", x: 0.543, y: 0.202 },
+        ], [1, 2, 3]);
+        const later = detectQuestionLocationsFromText([{ str: "2. 탐방 일정", x: 0.529, y: 0.233 }], [2]);
+        expect([...first.keys()]).toEqual([2]);
+        expect(isBetterDetectedQuestionPlacement(
+            { page: 14, location: later.get(2)! }, { page: 1, location: first.get(2)! },
+        )).toBe(false);
+    });
+
+    it("anchors 36 to the standalone question instead of the shared 36–37 instructions", () => {
+        const items = ["[", "36", "～", "37", "]", "글의 순서를 고르시오."].map((str, i) =>
+            ({ str, x: 0.518 + i * 0.013, y: 0.474 }));
+        const detected = detectQuestionLocationsFromText([
+            ...items, { str: "36.", x: 0.518, y: 0.508 }, { str: "The passage", x: 0.554, y: 0.531 },
+        ], [36, 37]);
+        expect([...detected.keys()]).toEqual([36]);
+        expect(detected.get(36)?.y).toBeCloseTo(0.493);
+    });
+
     it("reports the exact expected question numbers that remain unmatched", () => {
         expect(findMissingExpectedQuestionNumbers([1, 2, 3, 4], [1, 3])).toEqual([2, 4]);
     });

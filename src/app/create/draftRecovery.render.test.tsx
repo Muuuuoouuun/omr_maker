@@ -16,7 +16,10 @@ const mocks = vi.hoisted(() => ({
     loadExam: vi.fn(),
     savePdf: vi.fn(), deletePdf: vi.fn(), restorePdf: vi.fn(),
 }));
-vi.mock("@/lib/pdfjsRuntime", () => ({loadPdfJs: mocks.loadPdfJs}));
+vi.mock("@/lib/pdfjsRuntime", async importOriginal => ({
+    ...await importOriginal<typeof import("@/lib/pdfjsRuntime")>(),
+    loadPdfJs: mocks.loadPdfJs,
+}));
 vi.mock("@/lib/directTeacherAssetUpload.client", () => ({isPdfFileByMagic: vi.fn(async()=>true), uploadTeacherPdfDirect: vi.fn()}));
 vi.mock("next/navigation", () => ({
     useSearchParams: () => ({ get: () => mocks.edit }),

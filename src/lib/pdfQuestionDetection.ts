@@ -174,6 +174,17 @@ function lineItemsInSameColumn(line: TextLine, item: NormalizedTextItem): Normal
     return line.items.filter(other => isSameColumnBand(other.x, item.x));
 }
 
+// PDF.js may emit "[36～37]" as five tokens. Neither endpoint is a
+// question heading or an answer option, even beside a real heading in column two.
+function isPassageRangeNumber(line: TextLine, item: NormalizedTextItem): boolean {
+    if (!/^\d{1,3}$/.test(item.str)) return false;
+    const index = line.items.indexOf(item);
+    const before = line.items.slice(0, index).map(part => part.str).join("");
+    const after = line.items.slice(index + 1).map(part => part.str).join("");
+    return (/\[$/.test(before) && /^[~～–-]\d{1,3}\]/.test(after))
+        || (/\[\d{1,3}[~～–-]$/.test(before) && /^\]/.test(after));
+}
+
 function countOptionLikeNumbers(line: TextLine): number {
     return line.items.filter(item => {
         const match = matchQuestionToken(item.str);
@@ -181,7 +192,8 @@ function countOptionLikeNumbers(line: TextLine): number {
             && match.kind !== "inline"
             && match.kind !== "q_prefixed"
             && match.questionNumber >= 1
-            && match.questionNumber <= 5;
+            && match.questionNumber <= 5
+            && !isPassageRangeNumber(line, item);
     }).length;
 }
 
@@ -312,7 +324,7 @@ export function detectQuestionLocationsFromText(
         if (!match || !expected.has(match.questionNumber)) continue;
 
         const line = lineByItemIndex.get(item.index);
-        if (!line) continue;
+        if (!line || isPassageRangeNumber(line, item)) continue;
 
         const score = scoreQuestionCandidate(match, item, line, lines);
         if (score < MIN_QUESTION_SCORE) continue;

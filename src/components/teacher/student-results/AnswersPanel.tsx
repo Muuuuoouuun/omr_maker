@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type Ref } from "react";
+import Link from "next/link";
+import { buildStudentResultHref } from "@/lib/studentResultHub";
+import { isMiss } from "@/lib/mistakeHistory";
 import { ListChecks, MessageSquare, Send } from "lucide-react";
 import StatusPill, { GradingEvidenceNote } from "@/components/dashboard/StatusPill";
 import type { Attempt, Exam, QuestionResult } from "@/types/omr";
@@ -23,6 +26,7 @@ interface AnswersPanelProps {
     questionResults: QuestionResult[];
     requestedQuestionNumber?: number | null;
     questionResultsLoading?: boolean;
+    trackingEnabled?: boolean;
     counts: AnswerResultCounts;
     score?: AttemptScoreSummary;
     subQuestionFilter: "needs_review" | "all";
@@ -63,7 +67,7 @@ function SmallStat({ label, value, accent, textColor }: { label: string; value: 
     );
 }
 
-function QuestionAnswerRow({ result, timeSec, targeted, targetRef }: { result: QuestionResult; timeSec?: number; targeted: boolean; targetRef?: Ref<HTMLElement> }) {
+function QuestionAnswerRow({ result, timeSec, targeted, targetRef, trackingEnabled }: { trackingEnabled?: boolean; result: QuestionResult; timeSec?: number; targeted: boolean; targetRef?: Ref<HTMLElement> }) {
     const status = STATUS_META[result.status];
     const timeLabel = formatQuestionTime(result.timeSec ?? timeSec);
 
@@ -80,6 +84,10 @@ function QuestionAnswerRow({ result, timeSec, targeted, targetRef }: { result: Q
             <div style={{ display: "flex", gap: "0.75rem", color: "var(--muted)", fontSize: "0.72rem", fontWeight: 700, flexWrap: "wrap" }}>
                 <span>점수 {result.earnedScore}/{result.score}</span>
                 {timeLabel && <span>풀이 {timeLabel}</span>}
+                {trackingEnabled && isMiss(result) && (
+                    <Link prefetch={false} href={buildStudentResultHref(result.attemptId, "report", result.questionNumber)}
+                        aria-label={`${result.questionNumber}번 풀이 추적`} style={{ color: "var(--primary)" }}>풀이 추적 →</Link>
+                )}
             </div>
         </article>
     );
@@ -92,6 +100,7 @@ export default function AnswersPanel({
     questionResults,
     requestedQuestionNumber = null,
     questionResultsLoading = false,
+    trackingEnabled,
     counts,
     score,
     subQuestionFilter,
@@ -179,7 +188,7 @@ export default function AnswersPanel({
                 {visibleQuestionResults.length > 0 ? (
                     <div className={styles.rowList}>
                         {visibleQuestionResults.map(result => (
-                            <QuestionAnswerRow key={result.questionId} result={result} timeSec={timingByQuestionId.get(result.questionId)} targeted={result === target} targetRef={result === target ? targetRef : undefined} />
+                            <QuestionAnswerRow key={result.questionId} result={result} trackingEnabled={trackingEnabled} timeSec={timingByQuestionId.get(result.questionId)} targeted={result === target} targetRef={result === target ? targetRef : undefined} />
                         ))}
                     </div>
                 ) : (

@@ -57,7 +57,10 @@ export async function listStudentCanonicalAttempts(): Promise<StudentAttemptList
     try {
         const context = await actionContext();
         if ("status" in context) return context;
-        return listStudentAttemptsWithGateway(context.client, context.session);
+        const plan = context.session.identityType === "registered"
+            ? await readEffectiveWorkspacePlan(context.client, context.session.organizationId).catch(() => null)
+            : null;
+        return listStudentAttemptsWithGateway(context.client, context.session, !!plan?.authoritative && plan.plan !== "free");
     } catch (error) {
         return {
             status: "service_unavailable",

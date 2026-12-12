@@ -25,6 +25,7 @@ type StudentAttemptDetailSource = "server" | "local";
 export interface StudentAttemptClientListResult {
     items: Attempt[];
     remoteLoaded: boolean;
+    comparableRetakeIds?: string[];
     remoteStatus?: "unauthorized" | "service_unavailable";
     remoteError?: string;
 }
@@ -89,7 +90,7 @@ export async function loadStudentOfficialAttempts(
         const attempts = result.attempts.map(record => withLocalServerConfirmation(
             withLocalStudentArtifacts(attemptFromStudentAttemptRecord(record), session),
         ));
-        return { items: attempts, remoteLoaded: true };
+        return { items: attempts, remoteLoaded: true, comparableRetakeIds: result.comparableRetakeIds };
     }
     if (result.status === "local_only") {
         return { items: localAttemptsForSession(session), remoteLoaded: false };

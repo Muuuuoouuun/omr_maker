@@ -1,6 +1,7 @@
+import { paintPencilMark, pencilSize, pencilLayout, type PdfGradeMark } from "./pdfGradeMarks";
 import type { PdfDrawings } from "@/types/omr";
 import { parseStoredDrawingPath } from "@/lib/drawingPath";
-import { loadPdfJs } from "@/lib/pdfjsRuntime";
+import { loadPdfJs, PDF_CMAP_OPTIONS } from "@/lib/pdfjsRuntime";
 
 type DrawPoint = { x: number; y: number };
 
@@ -13,6 +14,7 @@ interface RasterPdfPage {
 }
 
 interface AnnotatedPdfOptions {
+    gradeMarks?: PdfGradeMark[];
     scale?: number;
     jpegQuality?: number;
     maxCanvasSide?: number;
@@ -173,7 +175,7 @@ export async function buildAnnotatedPdfBlob(
     }
 
     const pdfjs = await loadPdfJs();
-    const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const pdf = await pdfjs.getDocument({ ...PDF_CMAP_OPTIONS, data: await file.arrayBuffer() }).promise;
     const pages: RasterPdfPage[] = [];
     const baseScale = options.scale || 1.5;
     const maxCanvasSide = options.maxCanvasSide || 1800;
@@ -205,6 +207,27 @@ export async function buildAnnotatedPdfBlob(
                 drawPdfDrawingsToCanvas(overlayCtx, pageDrawings, overlay.width, overlay.height, renderScale);
                 ctx.drawImage(overlay, 0, 0);
             }
+        }
+
+        const marks = options.gradeMarks?.filter(mark => mark.page === pageNumber);
+        if (marks?.length) {
+            ctx.save();
+            ctx.globalCompositeOperation = "multiply";
+            ctx.imageSmoothingQuality = "high";
+            for (const mark of marks) {
+                // Some canvas backends defer drawImage until encoding. Reusing a
+                // mutable stamp can turn every mark into the last one on the page.
+                const stamp = document.createElement("canvas");
+                stamp.width = stamp.height = pencilSize;
+                const stampCtx = stamp.getContext("2d", { willReadFrequently: true });
+                if (!stampCtx) throw new Error("Canvas rendering is not available");
+                const correct = mark.status === "correct";
+                const { width, anchorX, anchorY } = pencilLayout(correct);
+                const size = canvas.width * width;
+                paintPencilMark(stampCtx, mark.questionId, correct);
+                ctx.drawImage(stamp, mark.x * canvas.width - size * anchorX, mark.y * canvas.height - size * anchorY, size, size);
+            }
+            ctx.restore();
         }
 
         pages.push({

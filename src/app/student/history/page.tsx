@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import MistakeHistory from "@/components/MistakeHistory";
 import BrandLogo from "@/components/BrandLogo";
 import StudentGuestRecoveryPanel from "@/components/StudentGuestRecoveryPanel";
 import { Attempt, Exam } from "@/types/omr";
@@ -35,6 +36,7 @@ function badgeForPct(p: number): string {
 
 export default function HistoryPage() {
     const [attempts, setAttempts] = useState<Attempt[]>([]);
+    const [notebookAccess, setNotebookAccess] = useState<"local" | string[] | null>(null);
     const [exams, setExams] = useState<Exam[]>([]);
     const [session, setSession] = useState<StudentSession | null>(null);
     const [period, setPeriod] = useState<PeriodFilter>("all");
@@ -116,6 +118,8 @@ export default function HistoryPage() {
                         knownExamIds.add(attempt.examId);
                     }
                 });
+                setNotebookAccess(!attemptResult.remoteLoaded ? "local"
+                    : "comparableRetakeIds" in attemptResult ? attemptResult.comparableRetakeIds ?? null : null);
                 setAttempts(mine);
                 setExams(safeExams);
                 const myAttemptIds = new Set(mine.map(attempt => attempt.id));
@@ -231,8 +235,13 @@ export default function HistoryPage() {
                 {loadState === "ready" && session && attempts.length > 0 && (
                     <section className="student-history-identity mobile-section-stack" aria-label="학생 기록 상태">
                         <strong>{session.name} · {session.groupName || "소속 반 없음"}</strong>
-                        <p>응시 완료 {summary.total}회 · 재시험 회복 {summary.retakeTotal}회</p>
+                        <p>응시 완료 {summary.total}회 · 재시험 응시 {summary.retakeTotal}회</p>
                     </section>
+                )}
+
+                {loadState === "ready" && session && notebookAccess && attempts.length > 0 && (
+                    <MistakeHistory attempts={attempts} scope={JSON.stringify([session.workspaceId, session.guestId || session.studentId])}
+                        comparableRetakeIds={notebookAccess === "local" ? undefined : notebookAccess} />
                 )}
 
                 {loadState === "loading" ? (
@@ -374,7 +383,7 @@ export default function HistoryPage() {
                         <section className="history-summary-rail" aria-label="시험 기록 요약">
                             <div><span>평균</span><strong>{summary.avgPct}%</strong></div>
                             <div><span>원시험 응시</span><strong>{summary.total}회</strong></div>
-                            <div><span>재시험 회복</span><strong>{summary.retakeTotal}회</strong></div>
+                            <div><span>재시험 응시</span><strong>{summary.retakeTotal}회</strong></div>
                             <div>
                                 <span>최근 흐름 (이전 → 최근)</span>
                                 <strong className="is-trend">{summary.trend.length > 0 ? summary.trend.map(v => `${v}%`).join(' → ') : '-'}</strong>
