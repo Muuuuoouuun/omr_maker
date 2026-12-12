@@ -167,7 +167,7 @@ export function studentAttemptSummaryFromAttempt(attempt: Attempt): StudentAttem
 
 export type StudentSolveQuestion = Pick<
     Question,
-    "id" | "number" | "choices" | "pdfLocation" | "pdfRegion" | "passagePdfRegions"
+    "id" | "number" | "choices" | "answerType" | "pdfLocation" | "pdfRegion" | "passagePdfRegions"
 >;
 
 export interface StudentSolveExam {
@@ -229,6 +229,7 @@ function studentQuestion(question: Question): StudentSolveQuestion {
     return {
         id: question.id,
         number: question.number,
+        ...(question.answerType === "numeric" ? { answerType: "numeric" as const } : {}),
         ...(question.choices ? { choices: question.choices } : {}),
         ...(question.pdfLocation ? { pdfLocation: question.pdfLocation } : {}),
         ...(question.pdfRegion ? { pdfRegion: question.pdfRegion } : {}),

@@ -456,7 +456,7 @@ describe("student checkpoint runtime input and review authority", () => {
         ["unsafe question key", { answers: { "9007199254740992": 3 } }],
         ["fractional choice", { answers: { 1: 2.5 } }],
         ["string choice", { answers: { 1: "3" } }],
-        ["out-of-range choice", { answers: { 1: 6 } }],
+        ["out-of-range answer", { answers: { 1: 1000 } }],
         ["null subanswers", { subQuestionAnswers: null }],
         ["array subanswers", { subQuestionAnswers: [] }],
         ["array question responses", { subQuestionAnswers: { 1: [] } }],

@@ -73,6 +73,8 @@ export interface Question {
     number: number;
     label?: string;
     score?: number;
+    /** Omitted for legacy multiple-choice questions. */
+    answerType?: "numeric";
     answer?: number;
     /** Number of choices (4 or 5). Default 5 when undefined. */
     choices?: 4 | 5;
@@ -115,6 +117,12 @@ export function normalizeChoiceCount(value: unknown, fallback: 4 | 5 = DEFAULT_C
 
 export function questionChoiceCount(question: Pick<Question, "choices">, fallback: 4 | 5 = DEFAULT_CHOICE_COUNT): 4 | 5 {
     return normalizeChoiceCount(question.choices, fallback);
+}
+
+export const NUMERIC_ANSWER_MAX = 999;
+
+export function questionAnswerMax(question: Pick<Question, "choices" | "answerType">): number {
+    return question.answerType === "numeric" ? NUMERIC_ANSWER_MAX : questionChoiceCount(question);
 }
 
 export interface Exam {
@@ -256,6 +264,7 @@ export interface QuestionResult {
     label?: string;
     score: number;
     earnedScore: number;
+    answerType?: "numeric";
     selectedAnswer?: number;
     correctAnswer?: number;
     status: QuestionResultStatus;
@@ -303,7 +312,14 @@ export interface AttemptHandwriting {
     questions: Record<number, QuestionDrawingSummary>;
 }
 
+/** Client observations, never used as grading evidence. */
+export type SolutionEvent = { at: number; order: number } & (
+    | { kind: "visit" | "clear" }
+    | { kind: "answer"; value: number }
+);
+
 export interface QuestionTiming {
+    events?: SolutionEvent[];
     questionId: number;
     questionNumber: number;
     totalTimeSec: number;

@@ -53,6 +53,7 @@ function canonicalPath(parsed: StoredDrawingPath): string | null {
         || (parsed.width !== undefined && (!Number.isFinite(parsed.width) || parsed.width < 0.5 || parsed.width > 100))
     ) return null;
     return JSON.stringify({
+        ...(parsed.completedAt ? { completedAt: parsed.completedAt } : {}),
         mode: parsed.mode,
         ...(parsed.color ? { color: parsed.color } : {}),
         ...(parsed.width !== undefined ? { width: parsed.width } : {}),

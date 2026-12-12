@@ -1,5 +1,7 @@
 "use client";
 
+import { recordSolutionEvent, validSolutionEvents } from "@/lib/solutionEvents";
+import NumericAnswer from "@/components/NumericAnswer";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -157,6 +159,8 @@ const AUTOSAVE_INTERVAL_MS = 3000;
 const OMR_PANEL_STORAGE_PREFIX = "omr_solve_panel";
 
 interface SolveDraft {
+    timings?: Record<number, QuestionTimingDraft>;
+    timingSessionId?: string;
     scopeBinding: string;
     answers: Record<number, number>;
     subQuestionAnswers?: SubQuestionAnswers;
@@ -187,6 +191,7 @@ function validSubmissionId(value: unknown): value is string {
 }
 
 interface QuestionTimingDraft {
+    events?: QuestionTiming["events"];
     questionId: number;
     questionNumber: number;
     totalMs: number;
@@ -1367,6 +1372,7 @@ export default function SolvePage() {
     const examQuestionsRef = useRef<Question[]>([]);
     const currentQuestionIdRef = useRef<number | null>(null);
     const activeQuestionRef = useRef<{ questionId: number; startedAtMs: number } | null>(null);
+    const eventOrder = useRef(0);
     const questionTimingRef = useRef<Record<number, QuestionTimingDraft>>({});
     const focusLossEventsRef = useRef<FocusLossEvent[]>([]);
     const awaySessionRef = useRef<AwaySession | null>(null);
@@ -1520,6 +1526,21 @@ export default function SolvePage() {
         return examQuestionsRef.current.find(q => q.id === questionId);
     }, []);
 
+    const restoreTimings = useCallback((draft: Partial<SolveDraft>, ids: number[]) => {
+        const restored: Record<number, QuestionTimingDraft> = {};
+        let order = 0;
+        for (const id of ids) {
+            const timing = draft.timings?.[id];
+            if (timing?.questionId !== id || !validSolutionEvents(timing.events)
+                || !Number.isFinite(timing.totalMs) || timing.totalMs < 0
+                || !Number.isSafeInteger(timing.visitCount) || !Number.isSafeInteger(timing.answerChangeCount)) continue;
+            restored[id] = timing;
+            order = Math.max(order, timing.events.at(-1)?.order ?? 0);
+        }
+        questionTimingRef.current = restored;
+        eventOrder.current = order;
+    }, []);
+
     const ensureQuestionTiming = useCallback((questionId: number, nowMs = Date.now()) => {
         const existing = questionTimingRef.current[questionId];
         if (existing) return existing;
@@ -1557,6 +1578,7 @@ export default function SolvePage() {
         settleActiveQuestion(nowMs);
         const timing = ensureQuestionTiming(questionId, nowMs);
         timing.visitCount += 1;
+        recordSolutionEvent(timing, { kind: "visit", order: ++eventOrder.current, at: Math.round(nowMs) });
         timing.lastVisitedAt = new Date(nowMs).toISOString();
         activeQuestionRef.current = { questionId, startedAtMs: nowMs };
         currentQuestionIdRef.current = questionId;
@@ -1586,6 +1608,7 @@ export default function SolvePage() {
                 firstVisitedAt: timing.firstVisitedAt,
                 lastVisitedAt: timing.lastVisitedAt,
                 lastAnsweredAt: timing.lastAnsweredAt,
+                events: timing.events?.slice(),
             }))
             .sort((a, b) => a.questionNumber - b.questionNumber);
     };
@@ -1726,7 +1749,15 @@ export default function SolvePage() {
         if (!solveAllowed) return false;
 
         const savedAt = new Date().toISOString();
+        const active = activeQuestionRef.current;
+        const timings = { ...questionTimingRef.current };
+        if (active && timings[active.questionId]) {
+            const item = timings[active.questionId];
+            timings[active.questionId] = { ...item, totalMs: item.totalMs + Math.max(0, Date.now() - active.startedAtMs) };
+        }
         const lightweightDraft: SolveDraft = {
+            timings,
+            timingSessionId: durableAttemptRef.current?.session.sessionId,
             scopeBinding: DRAFT_KEY,
             answers: draftSnapshot.answers,
             subQuestionAnswers: draftSnapshot.subQuestionAnswers,
@@ -1968,6 +1999,7 @@ export default function SolvePage() {
                 setPinError("");
                 currentQuestionIdRef.current = null;
                 activeQuestionRef.current = null;
+                restoreTimings({}, []);
                 setCurrentQuestionId(null);
 
                 const searchParams = new URLSearchParams(window.location.search);
@@ -2073,6 +2105,9 @@ export default function SolvePage() {
                         if (loadedAssignmentId && draft.scopeBinding !== scopedDraftKey) {
                             throw new Error("targeted draft assignment generation mismatch");
                         }
+                        if (draft.scopeBinding === scopedDraftKey && !draft.timingSessionId) {
+                            restoreTimings(draft, parsed.questions.map(question => question.id));
+                        }
                         const restoredAnswers = draft.answers && typeof draft.answers === "object" ? draft.answers : {};
                         const restoredSubQuestionAnswers = draft.subQuestionAnswers && typeof draft.subQuestionAnswers === "object"
                             ? draft.subQuestionAnswers
@@ -2159,7 +2194,7 @@ export default function SolvePage() {
                 toast.error("시험 데이터 로드 실패", "저장된 PDF 또는 시험 설정을 읽지 못했습니다.");
             }
         },
-        [id, persistId],
+        [id, persistId, restoreTimings],
     );
 
     useEffect(() => {
@@ -2671,9 +2706,13 @@ export default function SolvePage() {
         // Clicking the already-selected option clears it, so a mis-tap can be
         // returned to 미응답 (unanswered) — blank must stay distinct from wrong
         // for review, retake targeting and teacher analytics.
-        const isUnmark = previousAnswers[qId] === optionIndex;
+        const numeric = getQuestionById(qId)?.answerType === "numeric";
+        const isUnmark = numeric ? optionIndex === 0 : previousAnswers[qId] === optionIndex;
+        if (numeric && (previousAnswers[qId] ?? 0) === optionIndex) return;
         if (previousAnswers[qId] !== optionIndex || isUnmark) {
             const timing = ensureQuestionTiming(qId, nowMs);
+            const stamp = { order: ++eventOrder.current, at: Math.round(nowMs) };
+            recordSolutionEvent(timing, isUnmark ? { ...stamp, kind: "clear" } : { ...stamp, kind: "answer", value: optionIndex });
             timing.answerChangeCount += 1;
             timing.lastAnsweredAt = new Date(nowMs).toISOString();
         }
@@ -2733,7 +2772,7 @@ export default function SolvePage() {
             // Keep the answer pane open when this question asks for a written
             // response; plain OMR questions still return focus to the PDF.
             setIsOMRCollapsed(true);
-            if (q?.subQuestions?.length) setIsOMRCollapsed(false);
+            if (q?.subQuestions?.length || q?.answerType === "numeric") setIsOMRCollapsed(false);
             const focusAnchor = q?.pdfLocation
                 ? q.pdfLocation
                 : q?.pdfRegion
@@ -2830,6 +2869,14 @@ export default function SolvePage() {
         durableAttemptRef.current = next;
         setDurableAttempt(next);
         setLeaseConflict(null);
+        try {
+            const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || "{}") as Partial<SolveDraft>;
+            if (draft.scopeBinding === DRAFT_KEY && draft.timingSessionId === session.sessionId) {
+                restoreTimings(draft, session.allowedQuestionIds);
+            }
+        } catch {
+            // An unreadable local log must never interfere with authoritative answers.
+        }
         studentAnswersRef.current = session.answers;
         subQuestionAnswersRef.current = session.subQuestionAnswers;
         const restoredDrawings = handwritingCheckpointDrawings(
@@ -2869,7 +2916,7 @@ export default function SolvePage() {
             || hasDrawings(restoredDrawings),
         );
         setDurableSyncError("");
-    }, []);
+    }, [DRAFT_KEY, restoreTimings]);
 
     const beginSecureEntry = async (submitter: StudentSession) => {
         if (!examData) return false;
@@ -4645,6 +4692,7 @@ export default function SolvePage() {
                                 allowWritingZone={!isTeacherMode && activeTab === 'problem'}
                                 emptyStateAudience={isTeacherMode ? "editor" : "student"}
                                 drawings={drawings}
+                                recordStrokeTime
                                 onDrawingsChange={handleDrawingsChange}
                                 forcePage={activeTab === 'problem' ? pdfCurrentPage : undefined}
                                 focusTarget={activeTab === 'problem' ? pdfFocusTarget : null}
@@ -4667,6 +4715,7 @@ export default function SolvePage() {
                                                     opt,
                                                     performance.timeOrigin + performance.now(),
                                                 ),
+                                                answerType: q.answerType,
                                                 optionsCount: questionChoiceCount(q, DEFAULT_CHOICE_COUNT),
                                             };
                                         })
@@ -4711,7 +4760,9 @@ export default function SolvePage() {
                                 {quickAnswerQuestion.number}
                             </button>
                             <div className="solve-omr-quick-bubbles" aria-label={`${quickAnswerQuestion.number}번 보기 선택`}>
-                                {Array.from({ length: quickAnswerChoiceCount }, (_, index) => {
+                                {quickAnswerQuestion.answerType === "numeric" ? <NumericAnswer compact number={quickAnswerQuestion.number}
+                                    value={quickAnswerValue} onChange={(value, timeStamp) => handleAnswerClick(quickAnswerQuestion.id, value, performance.timeOrigin + timeStamp)} />
+                                    : Array.from({ length: quickAnswerChoiceCount }, (_, index) => {
                                     const optionNumber = index + 1;
                                     const isMarked = quickAnswerValue === optionNumber;
                                     return (

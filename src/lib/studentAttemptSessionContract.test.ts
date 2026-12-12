@@ -84,14 +84,14 @@ describe("student attempt session contract", () => {
             deadline_at: "2026-08-06T00:30:00.000Z",
             server_now: "2026-08-06T00:01:00.000Z",
             allowed_question_ids: [1, 2],
-            answers: { 1: 5, 2: 6, 999: 3 },
+            answers: { 1: 999, 2: 1000, 999: 3 },
             sub_question_answers: {
                 1: { reason: { schemaVersion: 1, body: "근거", reviewStatus: "needs_review" } },
                 999: { forged: { schemaVersion: 1, body: "x", reviewStatus: "needs_review" } },
                 2: { malformed: { schemaVersion: 2, body: "x", reviewStatus: "needs_review" } },
             },
         });
-        expect(parsed?.answers).toEqual({ 1: 5 });
+        expect(parsed?.answers).toEqual({ 1: 999 });
         expect(parsed?.subQuestionAnswers).toEqual({
             1: { reason: { schemaVersion: 1, body: "근거", reviewStatus: "needs_review" } },
         });

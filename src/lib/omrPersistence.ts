@@ -1004,6 +1004,7 @@ function sanitizeQuestions(value: unknown): Exam["questions"] {
                 id,
                 number,
                 answer: numberValue(question.answer),
+                ...(question.answerType === "numeric" ? { answerType: "numeric" as const } : {}),
                 choices: question.choices === 4 || question.choices === 5 ? question.choices : undefined,
                 score: numberValue(question.score),
                 ...(subQuestions.length > 0 ? { subQuestions } : {}),

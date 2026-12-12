@@ -132,17 +132,18 @@ function isCanonicalQuestionSummary(value: unknown): boolean {
     const question = value as Record<string, unknown>;
     if (!Object.keys(question).every(key => (
         key === "id" || key === "number" || key === "label" || key === "score"
-        || key === "answer" || key === "choices" || key === "tags"
+        || key === "answerType" || key === "answer" || key === "choices" || key === "tags"
     ))) return false;
     if (!(Number.isSafeInteger(question.id) && Number(question.id) > 0
         && Number.isSafeInteger(question.number) && Number(question.number) > 0)) return false;
     if (Object.hasOwn(question, "score")
         && (typeof question.score !== "number" || !Number.isFinite(question.score) || question.score < 0)) return false;
+    if (Object.hasOwn(question, "answerType") && question.answerType !== "numeric") return false;
     if (Object.hasOwn(question, "choices") && question.choices !== 4 && question.choices !== 5) return false;
     if (Object.hasOwn(question, "answer") && (
         !Number.isSafeInteger(question.answer)
         || Number(question.answer) < 1
-        || Number(question.answer) > (question.choices === 4 ? 4 : 5)
+        || Number(question.answer) > (question.answerType === "numeric" ? 999 : question.choices === 4 ? 4 : 5)
     )) return false;
     if (Object.hasOwn(question, "label") && !isBoundedExamString(question.label, 1_000)) return false;
     if (!Object.hasOwn(question, "tags")) return true;

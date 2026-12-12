@@ -7,6 +7,7 @@ export interface DrawingPathPoint {
 }
 
 export interface StoredDrawingPath {
+    completedAt?: number;
     mode: DrawingPathMode;
     color?: string;
     width?: number;
@@ -34,6 +35,8 @@ function parseJsonDrawingPath(path: string): StoredDrawingPath | null {
         if (!isRecord(parsed) || !Array.isArray(parsed.points) || parsed.points.length === 0) return null;
         if (!parsed.points.every(isNormalizedPoint)) return null;
         return {
+            ...(typeof parsed.completedAt === "number" && Number.isSafeInteger(parsed.completedAt)
+                && parsed.completedAt > 0 && parsed.completedAt <= 8640000000000000 ? { completedAt: parsed.completedAt } : {}),
             mode: parsed.mode === "highlighter" || parsed.mode === "eraser" || parsed.mode === "pen" ? parsed.mode : "pen",
             color: typeof parsed.color === "string" && parsed.color.trim() ? parsed.color : undefined,
             width: typeof parsed.width === "number" && Number.isFinite(parsed.width) ? Math.max(0.5, parsed.width) : undefined,

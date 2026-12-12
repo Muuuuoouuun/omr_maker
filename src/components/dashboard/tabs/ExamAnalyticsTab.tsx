@@ -716,7 +716,7 @@ export default function ExamAnalyticsTab({
         ));
 
         return resultStats.map((stat) => {
-            const choices = Math.max(5, stat.correctAnswer || 0, ...Object.keys(stat.optionCounts).map(Number));
+            const choices = stat.answerType === "numeric" ? 0 : DEFAULT_CHOICE_COUNT;
             const optionCounts: Record<number, number> = {
                 ...Object.fromEntries(Array.from({ length: choices }, (_, i) => [i + 1, 0])),
                 ...stat.optionCounts,
@@ -3385,7 +3385,10 @@ export default function ExamAnalyticsTab({
                                                         </div>
                                                     ) : null}
                                                 </td>
-                                                {Array.from({ length: maxChoiceCount }, (_, optIdx) => {
+                                                {q.choices === 0 ? <td colSpan={maxChoiceCount} style={{ padding: "0.75rem 1rem" }}>
+                                                    단답형 · {q.optionRates.slice().sort((a, b) => b.count - a.count).slice(0, 5)
+                                                        .map(item => `${item.option} (${item.rate}%)`).join(" · ") || "응답 없음"}
+                                                </td> : Array.from({ length: maxChoiceCount }, (_, optIdx) => {
                                                     const optNum = optIdx + 1;
                                                     const isAvailableOption = optNum <= q.choices;
                                                     const isCorrectAnswer = q.answer === optNum;

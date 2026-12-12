@@ -47,7 +47,7 @@ function safeAnswers(value: unknown, allowedQuestionIds: Set<number>): Record<nu
             allowedQuestionIds.has(questionId)
             && Number.isInteger(rawAnswer)
             && Number(rawAnswer) >= 1
-            && Number(rawAnswer) <= 5
+            && Number(rawAnswer) <= 999
         ) {
             answers[questionId] = Number(rawAnswer);
         }

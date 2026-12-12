@@ -140,7 +140,7 @@ function normalizeItems(items: PdfTextLocatorItem[]): NormalizedTextItem[] {
             width: clamp(isFiniteNumber(item.width) ? item.width : 0, 0, 1),
             height: clamp(isFiniteNumber(item.height) ? item.height : 0.01, 0.001, 1),
         }))
-        .filter(item => item.str);
+        .filter(item => item.str && Number.isFinite(item.x) && Number.isFinite(item.y));
 }
 
 function buildTextLines(items: NormalizedTextItem[]): TextLine[] {
@@ -160,6 +160,37 @@ function buildTextLines(items: NormalizedTextItem[]): TextLine[] {
     return lines
         .map(line => ({ ...line, items: [...line.items].sort((a, b) => a.x - b.x || a.index - b.index) }))
         .sort((a, b) => a.y - b.y);
+}
+
+// Some embedded fonts emit a separate glyph for every digit and the period.
+// Join only contiguous headings at a column start. Keep ranges, decimals,
+// numbered options and distant table cells as independent tokens.
+function mergeHeadingGlyphs(line: TextLine): TextLine {
+    const items: NormalizedTextItem[] = [];
+    for (let i = 0; i < line.items.length; i++) {
+        const start = line.items[i];
+        const last = items.at(-1);
+        if ((!last || !isSameColumnBand(last.x, start.x)) && /^(?:Q|Q?\d{1,3})$/i.test(start.str)) {
+            let text = start.str;
+            for (let j = i + 1; j <= i + 4 && j < line.items.length; j++) {
+                const next = line.items[j];
+                const prev = line.items[j - 1];
+                const gap = next.x - prev.x - prev.width;
+                if (!isSameColumnBand(next.x, start.x) || gap > 0.005 || gap < -0.004
+                    || Math.abs(next.y - start.y) > 0.004) break;
+                text += next.str;
+                if (/^Q?\d{1,3}[.)](?:$|[가-힣A-Za-z])/i.test(text)) {
+                    if (text.endsWith(".") && /^\d/.test(line.items[j + 1]?.str ?? "")) break;
+                    items.push({ ...start, str: text, width: next.x + next.width - start.x });
+                    i = j;
+                    break;
+                }
+                if (!/^Q?\d{1,3}$/i.test(text)) break;
+            }
+        }
+        if (line.items[i] === start) items.push(start);
+    }
+    return { ...line, items };
 }
 
 function lineText(line: TextLine): string {
@@ -310,21 +341,13 @@ export function detectQuestionLocationsFromText(
 ): Map<number, DetectedQuestionLocation> {
     const expected = new Set(expectedQuestionNumbers);
     const normalizedItems = normalizeItems(items);
-    const lines = buildTextLines(normalizedItems);
-    const lineByItemIndex = new Map<number, TextLine>();
-
-    for (const line of lines) {
-        line.items.forEach(item => lineByItemIndex.set(item.index, line));
-    }
+    const lines = buildTextLines(normalizedItems).map(mergeHeadingGlyphs);
 
     const detected = new Map<number, DetectedQuestionLocation>();
 
-    for (const item of normalizedItems) {
+    for (const line of lines) for (const item of line.items) {
         const match = matchQuestionToken(item.str);
-        if (!match || !expected.has(match.questionNumber)) continue;
-
-        const line = lineByItemIndex.get(item.index);
-        if (!line || isPassageRangeNumber(line, item)) continue;
+        if (!match || !expected.has(match.questionNumber) || isPassageRangeNumber(line, item)) continue;
 
         const score = scoreQuestionCandidate(match, item, line, lines);
         if (score < MIN_QUESTION_SCORE) continue;

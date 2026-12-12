@@ -1,5 +1,6 @@
 "use client";
 
+import NumericAnswer from "@/components/NumericAnswer";
 import React from 'react';
 import { computeExamTotalScore, DEFAULT_CHOICE_COUNT, normalizeChoiceCount, questionChoiceCount, type Question } from '@/types/omr';
 import { splitQuestionsIntoColumns } from '@/lib/pure';
@@ -63,7 +64,11 @@ export default function OMRPreview({
                     {q.number}.
                 </div>
                 <div className="omr-options">
-                    {Array.from({ length: questionChoiceCount(q, effectiveOptionsCount) }, (_, i) => {
+                    {q.answerType === "numeric" ? <NumericAnswer number={q.number}
+                        value={mode === "editor" && showAnswerKey ? q.answer : userAnswers[q.id]}
+                        correct={showAnswerKey ? q.answer : undefined}
+                        onChange={mode !== "view" && onAnswerClick ? value => onAnswerClick(q.id, value) : undefined} />
+                        : Array.from({ length: questionChoiceCount(q, effectiveOptionsCount) }, (_, i) => {
                         const optionNum = i + 1;
                         // Solve Mode: Student Answer
                         const isMarked = userAnswers[q.id] === optionNum;

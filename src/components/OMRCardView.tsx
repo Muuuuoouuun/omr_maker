@@ -1,5 +1,6 @@
 "use client";
 
+import NumericAnswer from "@/components/NumericAnswer";
 import React, { useEffect, useId, useRef } from "react";
 import { PenLine } from "lucide-react";
 import { DEFAULT_CHOICE_COUNT, normalizeChoiceCount, questionChoiceCount, type Question, type QuestionDrawingSummary } from "@/types/omr";
@@ -158,7 +159,7 @@ export default function OMRCardView({
                 isSelected ? "selected" : ""
               } ${isEditor ? "editor-card" : ""} ${handwritingSummary ? "has-handwriting" : ""}`}
               onClick={() => onQuestionClick?.(q.id)}
-              role="radiogroup"
+              role={q.answerType ? "group" : "radiogroup"}
               aria-label={`문제 ${q.number}번`}
               aria-describedby={`${questionGroupId}-status`}
             >
@@ -185,7 +186,10 @@ export default function OMRCardView({
               </span>
 
               <div className="q-card-bubbles">
-                {Array.from({ length: questionOptionsCount }, (_, i) => {
+                {q.answerType === "numeric" ? <NumericAnswer number={q.number} value={answered}
+                  correct={correctAnswers?.[q.id]} onFocus={() => onQuestionClick?.(q.id)}
+                  onChange={mode !== "view" && onAnswerClick ? value => onAnswerClick(q.id, value) : undefined} />
+                  : Array.from({ length: questionOptionsCount }, (_, i) => {
                   const optNum = i + 1;
                   const isMarked = answered === optNum;
                   const correct = correctAnswers?.[q.id];

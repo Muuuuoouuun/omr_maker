@@ -4,7 +4,7 @@ export type StudentSubQuestion = Pick<QuestionSubQuestion,
     "schemaVersion" | "id" | "prompt" | "kind" | "templateId" | "required" | "maxLength"
 >;
 export type SolvableQuestion = Pick<Question,
-    "id" | "number" | "score" | "choices" | "pdfLocation" | "pdfRegion" | "passagePdfRegions"
+    "id" | "number" | "score" | "choices" | "answerType" | "pdfLocation" | "pdfRegion" | "passagePdfRegions"
 > & { subQuestions?: StudentSubQuestion[] };
 export type ReviewableQuestion = SolvableQuestion & Pick<Question, "answer" | "explanation" | "label"> & {
     tags?: Pick<NonNullable<Question["tags"]>, "concept" | "source">;
@@ -54,6 +54,7 @@ function studentQuestion(question: Question): SolvableQuestion {
         number: question.number,
         score: question.score,
         choices: question.choices,
+        ...(question.answerType === "numeric" ? { answerType: "numeric" as const } : {}),
         pdfLocation: question.pdfLocation ? {
             page: question.pdfLocation.page, x: question.pdfLocation.x, y: question.pdfLocation.y,
         } : undefined,

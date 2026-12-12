@@ -1,5 +1,10 @@
 "use client";
 
+import { useAnswerKeyDetection } from "./useAnswerKeyDetection";
+import CsatImportPanel from "./CsatImportPanel";
+import { isCsatNumeric, pdfTextItems } from "@/lib/csatImport";
+import { withEvidenceCoordinates } from "@/lib/questionResultBuilder";
+import NumericAnswer from "@/components/NumericAnswer";
 import ExamSetupPanel from "./ExamSetupPanel";
 import { applyExamSetupPreset, applyMixedPointScores, ambiguousQuestionPages, EXAM_SETUP_PRESETS, invalidateChangedPdfAnalyses, mergeQuestionPdfPlacements, parseNumberSelection, questionIdentity, questionPdfSourceChanged, type ExamSetupPreset } from "./examSetup";
 import { normalizeExamAuthoringSettings } from "@/lib/examAuthoringSettings";
@@ -92,7 +97,6 @@ import {
     findMissingExpectedQuestionNumbers,
     isBetterDetectedQuestionPlacement,
     type DetectedQuestionPlacement,
-    type PdfTextLocatorItem,
 } from "@/lib/pdfQuestionDetection";
 import {
     attachInferredPassageRegions,
@@ -981,6 +985,8 @@ function CreateOMRPageInner() {
     const [answerKeyPdf, setAnswerKeyPdf] = useState<File | null>(null); // Teacher reference answer key
     const problemPdfFileRef = useRef<File | null>(null);
     const answerKeyPdfFileRef = useRef<File | null>(null);
+    const answerUploadGeneration = useRef(0);
+    const answerDetection = useAnswerKeyDetection(answerKeyPdf);
     const problemPdfInputRef = useRef<HTMLInputElement>(null);
     const answerKeyPdfInputRef = useRef<HTMLInputElement>(null);
     const problemPdfReplacedRef = useRef(false);
@@ -1147,6 +1153,7 @@ function CreateOMRPageInner() {
         : selectedQuestion?.pdfLocation
             ? "위치 저장"
             : "미연결";
+    const hasNumeric = questions.some(question => question.answerType === "numeric");
     const selectedQuestionChoiceCount = selectedQuestion
         ? questionChoiceCount(selectedQuestion, defaultChoices)
         : defaultChoices;
@@ -1779,14 +1786,14 @@ function CreateOMRPageInner() {
 
     const handleAnswerKeyPdfFile = async (file: File | null | undefined) => {
         if (!file) return false;
+        const generation = ++answerUploadGeneration.current;
         const routeGeneration = editorRouteStateRef.current.generation();
-        if (!(await isPdfFileByMagic(file))) {
-            if (isEditorRouteGenerationCurrent(routeGeneration)) {
-                toast.error("PDF 업로드 실패", "답지는 PDF 파일만 등록할 수 있습니다.");
-            }
+        const valid = await isPdfFileByMagic(file);
+        if (generation !== answerUploadGeneration.current || !isEditorRouteGenerationCurrent(routeGeneration)) return false;
+        if (!valid) {
+            toast.error("PDF 업로드 실패", "답지는 PDF 파일만 등록할 수 있습니다.");
             return false;
         }
-        if (!isEditorRouteGenerationCurrent(routeGeneration)) return false;
         answerKeyPdfFileRef.current = file;
         draftAssetsRef.current = {
             ...draftAssetsRef.current,
@@ -1798,7 +1805,7 @@ function CreateOMRPageInner() {
         answerKeyPdfReplacedRef.current = true;
         setAssetHydrationFailures(previous => ({ ...previous, answer: false }));
         setActiveViewTab('answer');
-        toast.info("답지 PDF 파일 수신됨", "미리보기를 준비하고 있습니다.");
+        toast.info("답지 PDF 파일 수신됨", "정답과 배점을 자동으로 확인하고 있습니다.");
         return true;
     };
 
@@ -2099,7 +2106,7 @@ function CreateOMRPageInner() {
         if (selectedQuestionId === null) return;
         setQuestions(prev => prev.map(q =>
             q.id === selectedQuestionId
-                ? { ...q, answer: answer }
+                ? { ...q, answer: answer || undefined }
                 : q
         ));
     };
@@ -2142,25 +2149,27 @@ function CreateOMRPageInner() {
         } catch (error) { toast.info("문항 번호 확인", error instanceof Error ? error.message : "범위를 확인하세요."); }
     };
 
-    const changeSelectedChoices = (choices: 4 | 5) => {
+    const changeSelectedChoices = (choices: 4 | 5 | "numeric") => {
         if (!selectedQuestion) return;
         const questionId = selectedQuestion.id;
         const apply = () => {
             setQuestions(previous => previous.map(question => question.id === questionId
-                ? { ...question, choices, answer: question.answer && question.answer > choices ? undefined : question.answer }
+                ? choices === "numeric"
+                    ? { ...question, answerType: "numeric" }
+                    : { ...question, answerType: undefined, choices, answer: question.answer && question.answer > choices ? undefined : question.answer }
                 : question));
             // The prior bulk-entry text may now contain5 for a4-choice question.
             setFastAnswer("");
         };
-        if (choices === 4 && selectedQuestion.answer === 5) {
-            setConfirmState({ kind: "setup", title: "문항 보기 수 변경", body: `${selectedQuestion.number}번 문항을 4지선다로 바꾸면 기존 5번 정답이 비워집니다. 변경할까요?`, apply });
+        if (choices !== "numeric" && selectedQuestion.answer && selectedQuestion.answer > choices) {
+            setConfirmState({ kind: "setup", title: "문항 보기 수 변경", body: `${selectedQuestion.number}번 문항을 ${choices}지선다로 바꾸면 기존 ${selectedQuestion.answer}번 정답이 비워집니다. 변경할까요?`, apply });
         } else apply();
     };
 
     const handleOMRAnswerClick = (qId: number, answer: number) => {
         setSelectedQuestionId(qId);
         setQuestions(prev => prev.map(q =>
-            q.id === qId ? { ...q, answer: answer } : q
+            q.id === qId ? { ...q, answer: answer || undefined } : q
         ));
     };
 
@@ -2202,7 +2211,7 @@ function CreateOMRPageInner() {
     // Guard: switching 5→4 may invalidate answers of 5.
     const handleDefaultChoicesChange = (next: 4 | 5) => {
         if (next === 4) {
-            const losing = questions.filter(q => q.answer === 5).length;
+            const losing = questions.filter(q => !q.answerType && q.answer === 5).length;
             if (losing > 0) {
                 setConfirmState({ kind: "fourChoices", losing });
                 return;
@@ -2302,34 +2311,8 @@ function CreateOMRPageInner() {
 
             for (const i of includedPages) {
                 if (!isCurrentRun()) return;
-                const page = await pdf.getPage(i);
+                const items = await pdfTextItems(pdf, i);
                 if (!isCurrentRun()) return;
-                const viewport = page.getViewport({ scale: 1.0 });
-                const textContent = await page.getTextContent();
-                if (!isCurrentRun()) return;
-
-                const items: PdfTextLocatorItem[] = textContent.items
-                    .map((rawItem): PdfTextLocatorItem | null => {
-                        const item = rawItem as {
-                            str?: unknown;
-                            transform?: unknown;
-                            width?: unknown;
-                            height?: unknown;
-                        };
-                        const transform = Array.isArray(item.transform) ? item.transform : [];
-                        const x = typeof transform[4] === "number" ? transform[4] / viewport.width : NaN;
-                        const y = typeof transform[5] === "number" ? (viewport.height - transform[5]) / viewport.height : NaN;
-                        if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-
-                        return {
-                            str: typeof item.str === "string" ? item.str : "",
-                            x,
-                            y,
-                            width: typeof item.width === "number" ? item.width / viewport.width : undefined,
-                            height: typeof item.height === "number" ? item.height / viewport.height : undefined,
-                        };
-                    })
-                    .filter((item): item is PdfTextLocatorItem => !!item);
                 pdfTextPages.push({ page: i, items });
 
                 const locations = detectQuestionLocationsFromText(items, expectedQuestionNumbers);
@@ -2555,7 +2538,7 @@ function CreateOMRPageInner() {
                 ...(loadedExam || {}),
                 id,
                 title,
-                questions: questionsWithRegions,
+                questions: questionsWithRegions.map(withEvidenceCoordinates),
                 accessConfig,
                 pdfData: nextPdfData,
                 pdfDataRef: nextPdfDataRef,
@@ -2835,18 +2818,36 @@ function CreateOMRPageInner() {
                     return {
                         ...q,
                         answer: match.answer,
+                        ...(match.answerType ? { choices: 5 as const, answerType: match.answerType === "numeric" ? "numeric" as const : undefined } : {}),
                         ...(match.score ? { score: match.score } : {})
                     };
                 }
                 return q;
             });
         });
+        setFastAnswer("");
         toast.success("정답 적용됨", "정답 및 배점(있는 경우)이 적용되었습니다.");
     };
 
     const handleAnswerImport = (importedAnswers: ParsedAnswer[]) => {
         // Find max question number to auto-resize exam if needed
         const maxQ = Math.max(...importedAnswers.map(ans => ans.questionNum));
+        if (importedAnswers.every(row => row.answerType)) {
+            const total = importedAnswers.reduce((sum, row) => sum + (row.score ?? 0), 0);
+            const apply = () => {
+                setQuestionsCount(maxQ);
+                setDefaultChoices(5);
+                setTargetTotalScore(total);
+                setSelectedQuestionId(null);
+                applyImportedAnswers(importedAnswers, maxQ);
+            };
+            if (maxQ !== questionsCount || questions.some(q => q.answer !== undefined)) {
+                setConfirmState({ kind: "setup", title: "수능 정답과 배점 적용",
+                    body: `${importedAnswers[0].rawText} · ${maxQ}문항 · ${total}점으로 정답과 배점을 변경합니다. ${maxQ < questionsCount ? `${maxQ}번 이후 문항과 설정은 삭제됩니다. ` : ""}적용할까요?`,
+                    apply });
+            } else apply();
+            return;
+        }
         if (maxQ > questionsCount) {
             setConfirmState({ kind: "expandImportedAnswers", maxQuestion: maxQ, answers: importedAnswers });
             return;
@@ -3025,7 +3026,7 @@ function CreateOMRPageInner() {
             setQuestions(prev => prev.map(q => ({
                 ...q,
                 choices: 4,
-                answer: q.answer === 5 ? undefined : q.answer,
+                answer: !q.answerType && q.answer === 5 ? undefined : q.answer,
             })));
             toast.info("4지선다 적용됨", "5번 정답 문항은 비워졌습니다.");
         } else {
@@ -3323,6 +3324,8 @@ function CreateOMRPageInner() {
                     key={editorDraftSlot}
                     isOpen
                     onClose={() => setIsImportModalOpen(false)}
+                    initialFile={answerKeyPdf}
+                    examTitle={title}
                     onApply={handleAnswerImport}
                     onUploadAnswerPdf={(file) => {
                         handleAnswerKeyPdfFile(file);
@@ -3475,6 +3478,14 @@ function CreateOMRPageInner() {
                         </div>
                     )}
 
+                    {answerKeyPdf && activeViewTab === "answer" && <div style={{
+                        display: "flex", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between",
+                        gap: ".4rem", padding: ".35rem .75rem", background: "var(--surface)", fontSize: ".84rem",
+                    }}>
+                        <span role="status">{answerDetection}</span>
+                        <button type="button" className="btn btn-secondary" disabled={!initialDefaultsReady}
+                            onClick={() => setIsImportModalOpen(true)}>정답 검토 및 적용</button>
+                    </div>}
                     <div style={{ flex: 1, position: 'relative' }}>
                         {activePdfFile ? (
                             <PDFViewer
@@ -3609,6 +3620,9 @@ function CreateOMRPageInner() {
                             <div style={{ marginBottom: '1rem', padding: '0.8rem', background: 'color-mix(in srgb, var(--success) 10%, var(--surface))', borderRadius: 'var(--radius-md)', border: '1px solid color-mix(in srgb, var(--success) 28%, var(--border))', fontSize: '0.85rem' }}>
                                 <div style={{ color: 'var(--text-success)', fontWeight: 700, marginBottom: '0.2rem' }}>✓ 참고용 답지 등록됨</div>
                                 <div style={{ color: 'var(--text-success)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: 0.85 }}>{answerKeyPdf.name}</div>
+                                <button type="button" className="btn btn-secondary" disabled={!initialDefaultsReady}
+                                    style={{ marginTop: ".5rem", fontSize: ".8rem", whiteSpace: "normal" }}
+                                    onClick={() => setIsImportModalOpen(true)}>{answerDetection} · 검토</button>
                                 <button
                                     onClick={() => window.open(URL.createObjectURL(answerKeyPdf), '_blank')}
                                     style={{ marginTop: '0.4rem', color: 'var(--text-success)', textDecoration: 'underline', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '0.75rem' }}
@@ -3850,6 +3864,24 @@ function CreateOMRPageInner() {
                             </button>
                         </div>
 
+                        {pdfFile && <CsatImportPanel problem={pdfFile} answerKey={answerKeyPdf}
+                            disabled={!initialDefaultsReady || isDetectingLocation}
+                            onReady={result => setConfirmState({
+                                kind: "setup", title: result.title,
+                                body: `${result.pageCount}쪽 · ${result.questions.length}문항의 위치를 찾았습니다. ${answerKeyPdf ? `정답과 배점 ${result.total}점도 적용합니다.` : "정답과 배점은 직접 입력해야 합니다."} 현재 편집 중인 문제지와 문항 설정 전체(정답·태그·하위 질문 포함)를 교체할까요?`,
+                                apply: async () => {
+                                    if (problemPdfFileRef.current !== pdfFile || answerKeyPdfFileRef.current !== answerKeyPdf) return;
+                                    if (!await handleProblemPdfFile(result.file)) return;
+                                    setMappingWarning("");
+                                    setQuestionsCount(result.questions.length);
+                                    setQuestions(result.questions);
+                                    setDefaultChoices(5);
+                                    setTargetTotalScore(result.total);
+                                    setFastAnswer("");
+                                    setSelectedQuestionId(null);
+                                    setTitle(result.title);
+                                },
+                            })} />}
                         {isDetectingLocation && (
                             <div className="create-auto-detect-notice" role="status" aria-live="polite">
                                 <div>
@@ -3924,13 +3956,19 @@ function CreateOMRPageInner() {
                             <label htmlFor="create-fast-answers" style={{ display: 'block', marginBottom: '0.4rem', fontSize: '0.9rem', fontWeight: 600, color: 'var(--primary)' }}>
                                 빠른 정답 입력 (연속 입력)
                             </label>
+                            {questions.length === 30 && <button type="button" className="btn btn-secondary"
+                                onClick={() => {
+                                    setQuestions(previous => previous.map(q => isCsatNumeric(q.number)
+                                        ? { ...q, answerType: "numeric" } : q));
+                                    setFastAnswer("");
+                                }}>수능 수학 16~22 · 29~30번 단답형 적용</button>}
                             <input
                                 id="create-fast-answers"
                                 type="text"
                                 aria-label="빠른 정답 입력"
                                 aria-invalid={Boolean(fastAnswerError)}
                                 aria-describedby={`create-fast-answer-help${fastAnswerError ? ' create-fast-answer-error' : ''}`}
-                                placeholder={defaultChoices === 4 ? "예: 3124..." : "예: 31251..."}
+                                placeholder={hasNumeric ? "문항별로 공백을 넣으세요" : defaultChoices === 4 ? "예: 3124..." : "예: 31251..."}
                                 value={fastAnswer}
                                 disabled={!initialDefaultsReady}
                                 onChange={handleFastAnswerChange}
@@ -3938,11 +3976,11 @@ function CreateOMRPageInner() {
                                 style={{ width: '100%', padding: '0.6rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--background)', fontSize: '1rem', letterSpacing: '2px' }}
                             />
                             <p id="create-fast-answer-help" style={{ fontSize: 'var(--type-caption)', color: 'var(--muted)', lineHeight: 1.5, marginTop: '0.4rem' }}>
-                                1번부터 순서대로 바로 적용됩니다. 빈 문항은 0 또는 -를 넣으세요. 예: 12-45는 3번을 비웁니다. 공백·쉼표·줄바꿈도 사용할 수 있습니다.
+                                {hasNumeric ? "문항마다 공백 또는 쉼표로 구분하세요. 단답형은 1~999, 빈 문항은 0 또는 -입니다." : "1번부터 순서대로 바로 적용됩니다. 빈 문항은 0 또는 -를 넣으세요. 예: 12-45는 3번을 비웁니다. 공백·쉼표·줄바꿈도 사용할 수 있습니다."}
                             </p>
                             {fastAnswerError && <p id="create-fast-answer-error" role="alert" style={{ fontSize: 'var(--type-label)', color: 'var(--error)', lineHeight: 1.5, marginTop: '0.4rem' }}>{fastAnswerError}</p>}
                             <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: '0.3rem' }}>
-                                {`1~${defaultChoices}의 숫자를 입력하면 문항 순서대로 정답이 즉시 반영됩니다.`}
+                                {hasNumeric ? "1번부터 순서대로 바로 적용됩니다." : `1~${defaultChoices}의 숫자를 입력하면 문항 순서대로 정답이 즉시 반영됩니다.`}
                             </div>
                         </div>
 
@@ -3963,15 +4001,16 @@ function CreateOMRPageInner() {
 
                             {selectedQuestion ? (
                                 <div className="create-question-quick-body">
-                                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}>이 문항 보기 수
-                                        <select aria-label="선택 문항 보기 수" className="input-field" value={selectedQuestionChoiceCount} onChange={event => changeSelectedChoices(Number(event.target.value) as 4 | 5)}>
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}>이 문항 답안 형식
+                                        <select aria-label="선택 문항 보기 수" className="input-field" value={selectedQuestion.answerType ?? selectedQuestionChoiceCount} onChange={event => changeSelectedChoices(event.target.value === "numeric" ? "numeric" : Number(event.target.value) as 4 | 5)}>
                                             <option value={4}>4지선다</option><option value={5}>5지선다</option>
+                                            <option value="numeric">단답형 (1~999)</option>
                                         </select>
                                     </label>
                                     <div className="create-question-quick-row" aria-label="선택 문항 정답">
                                         <span>답안</span>
                                         <div className="create-question-answer-buttons">
-                                            {Array.from({ length: selectedQuestionChoiceCount }, (_, i) => i + 1).map(num => (
+                                            {selectedQuestion?.answerType === "numeric" ? <NumericAnswer number={selectedQuestion.number} value={selectedQuestion.answer} onChange={setAnswer} /> : Array.from({ length: selectedQuestionChoiceCount }, (_, i) => i + 1).map(num => (
                                                 <button
                                                     key={num}
                                                     type="button"
@@ -4201,7 +4240,7 @@ function CreateOMRPageInner() {
                                 <div style={{ marginBottom: '1rem' }}>
                                     <label style={{ display: 'block', marginBottom: '0.3rem', fontSize: '0.85rem' }}>정답 설정</label>
                                     <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                        {Array.from({ length: selectedQuestionChoiceCount }, (_, i) => i + 1).map(num => {
+                                        {selectedQuestion?.answerType === "numeric" ? <NumericAnswer number={selectedQuestion.number} value={selectedQuestion.answer} onChange={setAnswer} /> : Array.from({ length: selectedQuestionChoiceCount }, (_, i) => i + 1).map(num => {
                                             const currentQ = questions.find(q => q.id === selectedQuestionId);
                                             const isSelected = currentQ?.answer === num;
                                             return (

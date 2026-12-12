@@ -432,7 +432,7 @@ describe("service UI surface", () => {
         const omrCardView = readProjectFile("src/components/OMRCardView.tsx");
         const homePage = readProjectFile("src/app/page.tsx");
 
-        expect(omrCardView).toContain('role="radiogroup"');
+        expect(omrCardView).toContain('role={q.answerType ? "group" : "radiogroup"}');
         expect(omrCardView).toContain('role="radio"');
         expect(omrCardView).toContain("aria-checked={isMarked}");
         expect(omrCardView).toContain("tabIndex={isMarked || (!isAnswered && i === 0) ? 0 : -1}");

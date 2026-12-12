@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { strokeTime } from "@/lib/solutionEvents";
 import { parseStoredDrawingPath } from "@/lib/drawingPath";
 import type { QuestionPdfRegion } from "@/types/omr";
 import styles from "@/components/MistakeHistory.module.css";
@@ -18,6 +19,7 @@ export default function StrokeReplay({ paths, page, target, onSeek, onInsert }: 
     const [playing, setPlaying] = useState(false);
     const [count, setCount] = useState(paths.length);
     const [inserted, setInserted] = useState("");
+    const completedAt = count && paths[count - 1] ? parseStoredDrawingPath(paths[count - 1])?.completedAt : undefined;
     const region = target?.region;
     const first = useMemo(() => !region ? -1 : paths.findIndex(path => {
         const stroke = parseStoredDrawingPath(path);
@@ -40,6 +42,7 @@ export default function StrokeReplay({ paths, page, target, onSeek, onInsert }: 
     return <section aria-label="필기 순서 재생" style={{ background: "var(--surface)", padding: ".65rem", fontSize: ".82rem" }}>
         <div className={styles.line}>
             <strong>{page}쪽 · {count}/{paths.length}획</strong>
+            {completedAt && <span>획 완료 {strokeTime(completedAt)} (한국 시각)</span>}
             <button className="btn btn-secondary" type="button" onClick={() => {
                 if (count === paths.length) setCount(0);
                 setPlaying(!playing);

@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect, useId, useRef } from 'react';
+import { useState, useEffect, useEffectEvent, useId, useRef } from 'react';
+import NumericAnswer from './NumericAnswer';
+import type { AnswerVariant } from '@/services/answerParser';
 import type { ParsedAnswer } from '@/services/answerParser';
 import { readStoredGeminiApiKey } from '@/lib/geminiApiKey';
 import type { AiAnswerRecognitionMode } from '@/lib/aiAnswerModelRouting';
@@ -13,6 +15,8 @@ import {
 
 interface AnswerImportModalProps {
     isOpen: boolean;
+    initialFile?: File | null;
+    examTitle?: string;
     onClose: () => void;
     onApply: (answers: ParsedAnswer[]) => void;
     onUploadAnswerPdf?: (file: File) => void; // For reference-only PDF (teacher view only)
@@ -20,7 +24,7 @@ interface AnswerImportModalProps {
 }
 
 const LOW_CONFIDENCE_THRESHOLD = 0.65;
-type AnswerRecognitionCache = { text?: ParsedAnswer[]; ai?: ParsedAnswer[] };
+type AnswerRecognitionCache = { ai?: ParsedAnswer[] };
 
 export function takeSelectedAnswerPdf(
     input: Pick<HTMLInputElement, "files" | "value">,
@@ -35,6 +39,8 @@ export function validateImportedAnswers(
     parsedData: ParsedAnswer[],
     reviewedQuestions: ReadonlySet<number>,
 ): string | null {
+    if (parsedData.some(item => !Number.isInteger(item.answer) || item.answer < 1
+        || item.answer > (item.answerType === "numeric" ? 999 : 5))) return "정답 범위를 확인해주세요.";
     const unreviewedLowConfidence = parsedData.filter(
         item => item.confidence < LOW_CONFIDENCE_THRESHOLD && !reviewedQuestions.has(item.questionNum),
     );
@@ -59,6 +65,8 @@ export function validateImportedAnswers(
 
 export default function AnswerImportModal({
     isOpen,
+    initialFile = null,
+    examTitle,
     onClose,
     onApply,
     onUploadAnswerPdf,
@@ -68,7 +76,11 @@ export default function AnswerImportModal({
     const analysisRunRef = useRef(0);
     const analysisCacheRef = useRef<WeakMap<File, AnswerRecognitionCache>>(new WeakMap());
     const answerPdfInputRef = useRef<HTMLInputElement>(null);
-    const [file, setFile] = useState<File | null>(null);
+    const [file, setFile] = useState<File | null>(initialFile);
+    const [variants, setVariants] = useState<AnswerVariant[]>([]);
+    const [selectedLabel, setSelectedLabel] = useState("");
+    const recognizedCount = variants.length && selectedLabel ? variants.find(v => v.label === selectedLabel)?.answers.length : undefined;
+    const requiredCount = recognizedCount ?? expectedQuestionCount;
     const [parsedData, setParsedData] = useState<ParsedAnswer[]>([]);
     const [isProcessing, setIsProcessing] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -76,8 +88,8 @@ export default function AnswerImportModal({
     const [reviewedQuestions, setReviewedQuestions] = useState<Set<number>>(() => new Set());
     const dialogRef = useDialogFocus(isOpen, onClose);
 
-    const expectedNumbers = Number.isInteger(expectedQuestionCount) && (expectedQuestionCount || 0) > 0
-        ? Array.from({ length: expectedQuestionCount || 0 }, (_, index) => index + 1)
+    const expectedNumbers = Number.isInteger(requiredCount) && (requiredCount || 0) > 0
+        ? Array.from({ length: requiredCount || 0 }, (_, index) => index + 1)
         : [];
     const recognizedNumbers = new Set(parsedData.map(item => item.questionNum));
     const missingQuestionNumbers = expectedNumbers.filter(questionNum => !recognizedNumbers.has(questionNum));
@@ -94,22 +106,18 @@ export default function AnswerImportModal({
         recognitionMode: AiAnswerRecognitionMode = "default",
     ) => {
         const analysisRun = ++analysisRunRef.current;
-        const cacheKey = isAiMode ? "ai" : "text";
+        setVariants([]);
+        setSelectedLabel("");
         setIsProcessing(true);
         setError(null);
         setParsedData([]);
         setReviewedQuestions(new Set());
 
         try {
-            const cachedResults = recognitionMode === "default"
-                ? analysisCacheRef.current.get(targetFile)?.[cacheKey]
+            const cachedResults = isAiMode && recognitionMode === "default"
+                ? analysisCacheRef.current.get(targetFile)?.ai
                 : undefined;
             if (cachedResults !== undefined) {
-                if (cachedResults.length === 0) {
-                    setError(isAiMode
-                        ? "AI가 정답을 찾지 못했습니다. 이미지가 선명한지 확인해주세요."
-                        : "텍스트 정답을 찾을 수 없습니다. 'AI 인식' 모드를 사용해보세요.");
-                }
                 setParsedData(cachedResults.map(item => ({ ...item })));
                 return;
             }
@@ -122,7 +130,19 @@ export default function AnswerImportModal({
                 results = await parseAnswerKeyWithGemini(targetFile, readStoredGeminiApiKey(), { recognitionMode });
             } else {
                 const { parseAnswerKeyPdf } = await import('@/services/answerParser');
-                results = await parseAnswerKeyPdf(targetFile);
+                const detection = await parseAnswerKeyPdf(targetFile, "detect");
+                if (analysisRun !== analysisRunRef.current) return;
+                if (detection.variants.length) {
+                    setVariants(detection.variants);
+                    const selected = detection.variants.length === 1 ? detection.variants[0]
+                        : detection.variants.find(variant => variant.label === examTitle);
+                    if (selected) {
+                        setSelectedLabel(selected.label);
+                        setParsedData(selected.answers);
+                    }
+                    return;
+                }
+                results = detection.answers;
             }
 
             if (analysisRun !== analysisRunRef.current) return;
@@ -134,11 +154,7 @@ export default function AnswerImportModal({
             }
             if (isAiMode && results.length > 0) {
                 incrementAiRecognitionUsage();
-            }
-            const currentCache = analysisCacheRef.current.get(targetFile) || {};
-            if (!isAiMode || results.length > 0) {
-                currentCache[cacheKey] = results.map(item => ({ ...item }));
-                analysisCacheRef.current.set(targetFile, currentCache);
+                analysisCacheRef.current.set(targetFile, { ai: results.map(item => ({ ...item })) });
             }
             setParsedData(results);
         } catch (err: unknown) {
@@ -154,6 +170,14 @@ export default function AnswerImportModal({
         }
     };
 
+    const analyzeInitial = useEffectEvent((pdf: File) => analyzeFile(pdf, false));
+    useEffect(() => {
+        if (!isOpen || !initialFile) return;
+        let active = true;
+        queueMicrotask(() => { if (active) void analyzeInitial(initialFile); });
+        return () => { active = false; };
+    }, [isOpen, initialFile]);
+
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const selectedFile = takeSelectedAnswerPdf(e.currentTarget);
         if (!selectedFile) return;
@@ -163,7 +187,8 @@ export default function AnswerImportModal({
 
     const handleAnswerChange = (idx: number, newVal: string) => {
         const numVal = parseInt(newVal, 10);
-        if (!Number.isInteger(numVal) || numVal < 1 || numVal > 5) return;
+        const numeric = parsedData[idx].answerType === "numeric";
+        if (!Number.isInteger(numVal) || numVal < (numeric ? 0 : 1) || numVal > (numeric ? 999 : 5)) return;
         setParsedData(prev => {
             const next = [...prev];
             next[idx] = { ...next[idx], answer: numVal };
@@ -174,7 +199,7 @@ export default function AnswerImportModal({
 
     const handleApply = () => {
         const validationError = validateImportedAnswers(
-            expectedQuestionCount,
+            requiredCount,
             parsedData,
             reviewedQuestions,
         );
@@ -185,7 +210,7 @@ export default function AnswerImportModal({
         if (parsedData.length > 0) {
             onApply(parsedData);
         }
-        if (file && onUploadAnswerPdf) {
+        if (file && file !== initialFile && onUploadAnswerPdf) {
             onUploadAnswerPdf(file);
         }
         onClose();
@@ -291,6 +316,22 @@ export default function AnswerImportModal({
 
                     {error && <div role="alert" style={{ color: '#b91c1c', padding: '1rem', background: '#fef2f2', borderRadius: '4px', border: '1px solid #fecaca' }}>{error}</div>}
 
+                    {!!variants.length && <label style={{ display: "grid", gap: ".45rem", marginBottom: "1rem" }}>
+                        <strong>수능 정답표 · {variants.length}개 유형 감지</strong>
+                        <select className="input-field" aria-label="정답표 유형" value={selectedLabel}
+                            onChange={event => {
+                                const variant = variants.find(item => item.label === event.target.value);
+                                setSelectedLabel(event.target.value);
+                                setParsedData(variant?.answers ?? []);
+                                setReviewedQuestions(new Set());
+                                setError(null);
+                            }}>
+                            <option value="">선택과목과 홀수형·짝수형을 고르세요</option>
+                            {variants.map(({ label }) => <option key={label}>{label}</option>)}
+                        </select>
+                        {recognizedCount && <span>{recognizedCount}문항 · 단답형 {parsedData.filter(row => row.answerType === "numeric").length}개 ·
+                            총 {parsedData.reduce((total, row) => total + (row.score ?? 0), 0)}점</span>}
+                    </label>}
                     {parsedData.length > 0 && (
                         <div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -356,7 +397,8 @@ export default function AnswerImportModal({
                                             문항 {item.questionNum}
                                             {item.score !== undefined && <span style={{ color: '#10b981', marginLeft: '4px' }}>({item.score}점)</span>}
                                         </div>
-                                        <select
+                                        {item.answerType === "numeric" ? <NumericAnswer number={item.questionNum}
+                                            value={item.answer || undefined} onChange={value => handleAnswerChange(idx, String(value))} /> : <select
                                             aria-label={`문항 ${item.questionNum} 정답`}
                                             value={item.answer}
                                             onChange={(e) => handleAnswerChange(idx, e.target.value)}
@@ -367,7 +409,7 @@ export default function AnswerImportModal({
                                             <option value={3}>③</option>
                                             <option value={4}>④</option>
                                             <option value={5}>⑤</option>
-                                        </select>
+                                        </select>}
                                         <div style={{ marginTop: '0.3rem', fontSize: '0.7rem', color: item.confidence < LOW_CONFIDENCE_THRESHOLD ? '#b45309' : 'var(--muted)' }}>
                                             신뢰도 {Math.round(item.confidence * 100)}%
                                         </div>
@@ -402,12 +444,12 @@ export default function AnswerImportModal({
                             }
                         }}
                         className="btn btn-secondary"
-                        disabled={!file || !onUploadAnswerPdf}
+                        disabled={!file || file === initialFile || !onUploadAnswerPdf}
                         style={{ color: '#0f766e', borderColor: '#0f766e', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
                         title="분석 없이 참고용으로 업로드 (학생에게는 제출 후 공개)"
                     >
                         <FolderOpen size={17} />
-                        참고용 답지 업로드
+                        {file && file === initialFile ? "답지 등록됨" : "참고용 답지 업로드"}
                     </button>
                     <div style={{ display: 'flex', gap: '0.5rem' }}>
                         <button onClick={onClose} className="btn btn-secondary">취소</button>

@@ -1,3 +1,4 @@
+import { evidencePosition } from "./questionResultBuilder";
 import {
     studentAttemptRecordFromAttempt,
     studentAttemptReviewExamFromExam,
@@ -102,6 +103,7 @@ function fallbackReviewExam(attempt: Attempt): StudentAttemptReviewExam {
         questions: (attempt.questionResults || []).map(result => ({
             id: result.questionId,
             number: result.questionNumber,
+            ...(result.answerType ? { answerType: result.answerType } : {}),
             choices: Math.max(result.selectedAnswer || 0, result.correctAnswer || 0) > 4 ? 5 : 4,
             ...(typeof result.correctAnswer === "number" ? { answer: result.correctAnswer } : {}),
             score: result.score,
@@ -139,7 +141,8 @@ function samePdfLocation(
     right: QuestionResult["pdfLocation"],
 ): boolean {
     if (!left || !right) return left === right;
-    return left.page === right.page && left.x === right.x && left.y === right.y;
+    const rounded = evidencePosition(left);
+    return left.page === right.page && rounded.x === right.x && rounded.y === right.y;
 }
 
 function samePdfRegion(
@@ -147,8 +150,9 @@ function samePdfRegion(
     right: QuestionResult["pdfRegion"],
 ): boolean {
     if (!left || !right) return left === right;
-    return left.page === right.page && left.x === right.x && left.y === right.y
-        && left.width === right.width && left.height === right.height;
+    const rounded = evidencePosition(left);
+    return left.page === right.page && rounded.x === right.x && rounded.y === right.y
+        && rounded.width === right.width && rounded.height === right.height;
 }
 
 function samePassagePdfRegions(
@@ -169,7 +173,8 @@ function exactCurrentQuestionMatchesSubmitted(
     const submittedChoiceCount = Math.max(result.selectedAnswer || 0, result.correctAnswer || 0) > 4 ? 5 : 4;
     return current.id === result.questionId
         && current.number === result.questionNumber
-        && (current.choices ?? submittedChoiceCount) === submittedChoiceCount
+        && current.answerType === result.answerType
+        && (current.answerType === "numeric" || (current.choices ?? submittedChoiceCount) === submittedChoiceCount)
         && current.answer === result.correctAnswer
         && questionWeight(current, totalQuestions) === result.score
         && sameOptionalString(current.label, result.label)
