@@ -27,7 +27,7 @@ import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 import { buildPenCursor, buildHighlighterCursor } from '@/lib/drawingCursors';
 import { pdfWorkerSrc, PDF_CMAP_OPTIONS } from '@/lib/pdfjsRuntime';
-import { parseStoredDrawingPath } from '@/lib/drawingPath';
+import { HIGHLIGHTER_COLORS, normalizedEraserSize, parseStoredDrawingPath, storedEraserFrame } from '@/lib/drawingPath';
 import { strokeHitTest } from '@/lib/strokeGeometry';
 import {
     completePdfRenderRequest,
@@ -191,12 +191,6 @@ function roundCoord(value: number): number {
 }
 
 const PEN_COLORS = ['#111827', '#ef4444', '#2563eb', '#16a34a'];
-const HIGHLIGHTER_COLORS = [
-    'rgba(250, 204, 21, 0.38)',
-    'rgba(74, 222, 128, 0.36)',
-    'rgba(244, 114, 182, 0.36)',
-    'rgba(96, 165, 250, 0.36)',
-];
 const HIGHLIGHTER_COLOR = HIGHLIGHTER_COLORS[0];
 const HIGHLIGHTER_CURSOR_COLORS = ['#facc15', '#4ade80', '#f472b6', '#60a5fa'];
 const MIN_POINT_DISTANCE = 0.0012;
@@ -669,7 +663,7 @@ export default function PDFViewer({
     const drawSmoothPath = useCallback((
         ctx: CanvasRenderingContext2D,
         points: DrawPoint[],
-        rect: DOMRect,
+        rect: Pick<DOMRect, 'width' | 'height'>,
         mode: DrawingMode,
         color: string,
         width: number,
@@ -778,7 +772,13 @@ export default function PDFViewer({
             const mode = pathData.mode;
             const color = pathData.color || (mode === 'highlighter' ? HIGHLIGHTER_COLOR : '#ef4444');
             const width = pathData.width || (mode === 'eraser' ? eraserWidth : mode === 'highlighter' ? highlighterWidth : 2);
-            drawSmoothPath(ctx, pathData.points, metrics.rect, mode, color, width);
+            const frame = storedEraserFrame(pathData);
+            if (frame) {
+                ctx.save();
+                ctx.scale(metrics.rect.width / frame.width, metrics.rect.height / frame.height);
+            }
+            drawSmoothPath(ctx, pathData.points, frame ?? metrics.rect, mode, color, width);
+            if (frame) ctx.restore();
         });
 
         // Reset globalCompositeOperation to default
@@ -1122,6 +1122,7 @@ export default function PDFViewer({
         if (e && e.currentTarget.hasPointerCapture?.(e.pointerId)) {
             e.currentTarget.releasePointerCapture?.(e.pointerId);
         }
+        const strokeRect = activeStrokeRectRef.current;
         activeStrokeRectRef.current = null;
 
         if (activeDrawingModeRef.current === 'eraser' && activeEraserModeRef.current === 'stroke') {
@@ -1176,11 +1177,14 @@ export default function PDFViewer({
                 }
             }
 
+            const width = getDrawingWidth(pointerDrawingMode);
             const newPath = {
                 ...(recordStrokeTime && e ? { completedAt: Math.round(performance.timeOrigin + e.timeStamp) } : {}),
                 mode: pointerDrawingMode,
-                color: getDrawingColor(pointerDrawingMode),
-                width: getDrawingWidth(pointerDrawingMode),
+                ...(pointerDrawingMode === 'eraser'
+                    ? { eraserSize: normalizedEraserSize(width, strokeRect) }
+                    : { color: getDrawingColor(pointerDrawingMode) }),
+                width,
                 // Round on commit: full-precision floats dominate the stored
                 // JSON; 4dp is visually identical (~0.1px at page scale).
                 points: finishedPath.map(point => (

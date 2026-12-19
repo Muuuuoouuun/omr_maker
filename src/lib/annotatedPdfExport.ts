@@ -1,6 +1,6 @@
 import { paintPencilMark, pencilSize, pencilLayout, type PdfGradeMark } from "./pdfGradeMarks";
 import type { PdfDrawings } from "@/types/omr";
-import { parseStoredDrawingPath } from "@/lib/drawingPath";
+import { HIGHLIGHTER_COLORS, parseStoredDrawingPath, storedEraserFrame } from "@/lib/drawingPath";
 import { loadPdfJs, PDF_CMAP_OPTIONS } from "@/lib/pdfjsRuntime";
 
 type DrawPoint = { x: number; y: number };
@@ -66,9 +66,15 @@ export function drawPdfDrawingsToCanvas(
         if (!parsed) continue;
         const mode = parsed.mode || "pen";
         ctx.globalCompositeOperation = mode === "eraser" ? "destination-out" : "source-over";
-        ctx.strokeStyle = parsed.color || (mode === "highlighter" ? "rgba(250, 204, 21, 0.38)" : "#ef4444");
-        ctx.lineWidth = (parsed.width || (mode === "highlighter" ? 12 : mode === "eraser" ? 22 : 2)) * scale;
-        drawSmoothPath(ctx, parsed.points || [], width, height);
+        ctx.strokeStyle = parsed.color || (mode === "highlighter" ? HIGHLIGHTER_COLORS[0] : "#ef4444");
+        const frame = storedEraserFrame(parsed);
+        if (frame) {
+            ctx.save();
+            ctx.scale(width / frame.width, height / frame.height);
+        }
+        ctx.lineWidth = (parsed.width || (mode === "highlighter" ? 12 : mode === "eraser" ? 22 : 2)) * (frame ? 1 : scale);
+        drawSmoothPath(ctx, parsed.points, frame?.width ?? width, frame?.height ?? height);
+        if (frame) ctx.restore();
     }
 
     ctx.restore();

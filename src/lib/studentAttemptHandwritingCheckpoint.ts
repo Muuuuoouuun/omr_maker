@@ -1,4 +1,4 @@
-import { parseStoredDrawingPath, type StoredDrawingPath } from "@/lib/drawingPath";
+import { HIGHLIGHTER_COLORS, parseStoredDrawingPath, type StoredDrawingPath } from "@/lib/drawingPath";
 import type { PdfDrawings } from "@/types/omr";
 
 // At the initial 100-student operating target, 64 KiB no more than every 20s
@@ -37,6 +37,9 @@ function byteLength(value: unknown): number {
 }
 
 function canonicalPath(parsed: StoredDrawingPath): string | null {
+    // Legacy pixel erasers used this opaque brush. Its color is unused by
+    // destination-out and should not invalidate an entire progress checkpoint.
+    const color = parsed.mode === "eraser" && parsed.color === "rgba(0,0,0,1)" ? undefined : parsed.color;
     if (
         parsed.points.length < 1
         || parsed.points.length > MAX_POINTS_PER_STROKE
@@ -49,14 +52,16 @@ function canonicalPath(parsed: StoredDrawingPath): string | null {
             || point.y > 1
             || (point.p !== undefined && (!Number.isFinite(point.p) || point.p < 0 || point.p > 1))
         ))
-        || (parsed.color !== undefined && !SAFE_COLOR.test(parsed.color))
+        || (color !== undefined && !SAFE_COLOR.test(color)
+            && !(parsed.mode === "highlighter" && HIGHLIGHTER_COLORS.includes(color)))
         || (parsed.width !== undefined && (!Number.isFinite(parsed.width) || parsed.width < 0.5 || parsed.width > 100))
     ) return null;
     return JSON.stringify({
         ...(parsed.completedAt ? { completedAt: parsed.completedAt } : {}),
         mode: parsed.mode,
-        ...(parsed.color ? { color: parsed.color } : {}),
+        ...(color ? { color } : {}),
         ...(parsed.width !== undefined ? { width: parsed.width } : {}),
+        ...(parsed.eraserSize && { eraserSize: parsed.eraserSize }),
         points: parsed.points.map(point => point.p === undefined
             ? { x: point.x, y: point.y }
             : { x: point.x, y: point.y, p: point.p }),

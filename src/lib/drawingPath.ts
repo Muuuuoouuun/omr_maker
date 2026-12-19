@@ -1,5 +1,13 @@
 export type DrawingPathMode = "pen" | "highlighter" | "eraser";
 
+/** The same literal palette is allowed when saving and replaying an in-progress test. */
+export const HIGHLIGHTER_COLORS: readonly string[] = Object.freeze([
+    "rgba(250, 204, 21, 0.38)",
+    "rgba(74, 222, 128, 0.36)",
+    "rgba(244, 114, 182, 0.36)",
+    "rgba(96, 165, 250, 0.36)",
+]);
+
 export interface DrawingPathPoint {
     x: number;
     y: number;
@@ -11,6 +19,8 @@ export interface StoredDrawingPath {
     mode: DrawingPathMode;
     color?: string;
     width?: number;
+    /** Pixel eraser diameter as fractions of the full PDF page on each axis. */
+    eraserSize?: { x: number; y: number };
     points: DrawingPathPoint[];
 }
 
@@ -29,6 +39,25 @@ function isNormalizedPoint(value: unknown): value is DrawingPathPoint {
     return value.p === undefined || (typeof value.p === "number" && Number.isFinite(value.p));
 }
 
+function validEraserSize(value: unknown): value is { x: number; y: number } {
+    return isRecord(value) && typeof value.x === "number" && typeof value.y === "number"
+        && value.x >= .00001 && value.x <= 1 && value.y >= .00001 && value.y <= 1
+        && value.x <= 16 * value.y && value.y <= 16 * value.x;
+}
+
+/** The pointer and tool width are in CSS pixels. Device pixel ratio is irrelevant. */
+export function normalizedEraserSize(width: number, rect: { width: number; height: number } | null) {
+    if (!rect) return;
+    const size = { x: width / rect.width, y: width / rect.height };
+    if (validEraserSize(size)) return size;
+}
+
+/** Replay the original round brush in its capture coordinates, then scale to the target page. */
+export function storedEraserFrame(path: StoredDrawingPath) {
+    if (path.mode !== "eraser" || !path.eraserSize || !path.width) return;
+    return { width: path.width / path.eraserSize.x, height: path.width / path.eraserSize.y };
+}
+
 function parseJsonDrawingPath(path: string): StoredDrawingPath | null {
     try {
         const parsed: unknown = JSON.parse(path);
@@ -40,6 +69,8 @@ function parseJsonDrawingPath(path: string): StoredDrawingPath | null {
             mode: parsed.mode === "highlighter" || parsed.mode === "eraser" || parsed.mode === "pen" ? parsed.mode : "pen",
             color: typeof parsed.color === "string" && parsed.color.trim() ? parsed.color : undefined,
             width: typeof parsed.width === "number" && Number.isFinite(parsed.width) ? Math.max(0.5, parsed.width) : undefined,
+            ...(parsed.mode === "eraser" && typeof parsed.width === "number" && parsed.width >= .5 && parsed.width <= 100
+                && validEraserSize(parsed.eraserSize) ? { eraserSize: { x: parsed.eraserSize.x, y: parsed.eraserSize.y } } : {}),
             points: parsed.points.map(point => point.p === undefined ? { x: point.x, y: point.y } : { x: point.x, y: point.y, p: point.p }),
         };
     } catch {
