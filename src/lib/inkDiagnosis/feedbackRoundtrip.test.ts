@@ -47,11 +47,12 @@ function inMemoryGateway(attempt: Attempt) {
     const submission = attemptToSupabaseRow(attempt);
     const paper = examToSupabaseRow(exam);
     return {
-        from(table: "omr_attempts" | "omr_exams" | "omr_attempt_feedback") {
+        from(table: "omr_attempts" | "omr_exams" | "omr_attempt_feedback" | "omr_attempt_sessions") {
             const filters = new Map<string, string>();
             return { select: () => ({
                 eq(key: string, value: string) { filters.set(key, value); return this; },
                 async maybeSingle() {
+                    if (table === "omr_attempt_sessions") return { data: null, error: null };
                     const row = table === "omr_attempts" ? submission : table === "omr_exams" ? paper : feedback;
                     const matches = row && [...filters].every(([key, value]) => Reflect.get(row, key) === value);
                     return { data: matches ? structuredClone(row) : null, error: null };

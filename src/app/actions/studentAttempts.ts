@@ -125,7 +125,7 @@ export async function studentMistakeNotebook(attemptId: string, change?: Noteboo
         const context = await notebookContext();
         if ("status" in context) return context;
         const { client, session } = context;
-        const result = await loadStudentAttemptWithGateway(client, attemptId, session);
+        const result = await loadStudentAttemptWithGateway(client, attemptId, session, undefined, change ? "save_note" : "notebook");
         if (result.status === "service_unavailable") return failure(unavailable);
         if (result.status !== "loaded" || !result.detail.trustedReview) return failure("제출 당시 채점 근거를 확인할 수 없는 응시입니다.");
 

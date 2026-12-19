@@ -137,9 +137,12 @@ function mockClient(options: {
     attemptRows?: unknown[];
     singleAttempt?: unknown;
     examRow?: unknown;
+    sessionRow?: unknown;
+    sessionError?: boolean;
 } = {}) {
     const calls: Array<{
         table: string;
+        columns?: string;
         filters: Array<[string, string]>;
         mode: "list" | "single";
         afterId?: string;
@@ -150,7 +153,7 @@ function mockClient(options: {
     const client: StudentAttemptReadGatewayClient = {
         from(table) {
             return {
-                select() {
+                select(columns) {
                     const filters: Array<[string, string]> = [];
                     let afterId = "";
                     const orders: Array<[string, { ascending: boolean }]> = [];
@@ -179,7 +182,10 @@ function mockClient(options: {
                             return { data: selected, error: null };
                         },
                         async maybeSingle() {
-                            calls.push({ table, filters: [...filters], mode: "single" });
+                            calls.push({ table, columns, filters: [...filters], mode: "single" });
+                            if (table === "omr_attempt_sessions") {
+                                return { data: options.sessionRow ?? null, error: options.sessionError ? { message: "private" } : null };
+                            }
                             if (table === "omr_exams") {
                                 return { data: options.examRow === undefined ? examToSupabaseRow(exam) : options.examRow, error: null };
                             }
@@ -602,6 +608,157 @@ describe("student attempt read gateway", () => {
             expect(result.detail.trustedReview).toBeDefined();
             expect(result.detail.trustedReview!.questions[0]).not.toHaveProperty("explanation");
         }
+    });
+
+    function choiceFixture(retake = false, choices: 4 | 5 = 5) {
+        const updatedAt = "2026-07-15T00:00:00.123456Z";
+        const paper: Exam = { ...exam, updatedAt, questions: [3, 1, 2].map(id => ({
+            id, number: id, answer: 2, choices, explanation: "원본 " + id,
+            tags: { subject: "수학" }, pdfRegion: { page: id, x: .1, y: .2, width: .3, height: .4 },
+        })) };
+        const record = buildServerAttempt({
+            examId: paper.id, submissionId: "s", startedAt: "2026-07-15T01:00:00.012345Z",
+            answers: retake ? { 2: 1 } : { 1: 2, 2: 1 },
+            retake: retake ? { sourceAttemptId: "source", mode: "wrong", questionIds: [2, 3], createdAt: updatedAt } : undefined,
+        }, paper, session, "attempt_s", "2026-07-15T01:15:00.000Z", {}, { assignmentId: "assigned", assignmentRevision: 3 });
+        const sessionRow = {
+            status: "submitted", organization_id: session.organizationId, owner_student_id: session.studentId,
+            identity_type: session.identityType, attempt_id: record.id, submitted_attempt_id: record.id, exam_id: paper.id,
+            assignment_id: record.assignmentId, assignment_revision: record.assignmentRevision,
+            retake_source_attempt_id: retake ? "source" : null, retake_mode: retake ? "wrong" : null,
+            allowed_question_ids: retake ? [2, 3] : [1, 2, 3],
+            started_at: record.startedAt.replace("Z", "+00:00"), submitted_at: "2026-07-15T01:15:00.012345+00:00",
+            exam_updated_at: updatedAt.replace("Z", "+00:00"), snapshot_version: updatedAt,
+            snapshot_exam: paper.id, snapshot_org: session.organizationId,
+            snapshot_questions: paper.questions.map(q => ({ ...q, prompt: "private text" })),
+        };
+        return { sessionRow, singleAttempt: attemptToSupabaseRow(record), examRow: examToSupabaseRow(paper) };
+    }
+
+    async function choiceReview(options: Parameters<typeof mockClient>[0], purpose?: "notebook" | "save_note") {
+        const { client, calls } = mockClient(options);
+        const result = await loadStudentAttemptWithGateway(client, "attempt_s", session, undefined, purpose);
+        if (result.status !== "loaded" || !result.detail.trustedReview) throw new Error(result.status);
+        expect(result.detail.exam.questions).toEqual(result.detail.trustedReview.questions);
+        expect(studentTrustedOfficialReviewFromUnknown(result.detail.trustedReview, result.detail.attempt)).toBeTruthy();
+        expect(JSON.stringify(result)).not.toMatch(/private|snapshot_|submitted_attempt_id|owner_student_id|grading_snapshot|sessionRow/);
+        return { questions: result.detail.exam.questions, reads: calls.filter(call => call.table === "omr_attempt_sessions") };
+    }
+
+    it.each([false, true])("restores the owner's explicit five choices and official explanations (retake %s)", async retake => {
+        const { questions, reads } = await choiceReview(choiceFixture(retake));
+        expect(questions.map(q => q.id)).toEqual(retake ? [3, 2] : [3, 1, 2]);
+        for (const q of questions) expect(q).toMatchObject({ choices: 5, explanation: "원본 " + q.id });
+        expect(reads).toHaveLength(1);
+        expect(reads[0].filters).toEqual(expect.arrayContaining([
+            ["organization_id", session.organizationId], ["owner_student_id", session.studentId], ["identity_type", "registered"],
+            ["exam_id", exam.id], ["status", "submitted"], ["attempt_id", "attempt_s"], ["submitted_attempt_id", "attempt_s"],
+        ]));
+        expect(reads[0].columns).toContain("grading_snapshot->questions");
+        expect(reads[0].columns).not.toMatch(/\*|grading_snapshot(,|$)|progress_payload|lease|answers|pdf_data/i);
+    });
+
+    it.each([4, 5] as const)("keeps the original %i choices and blocks an edit in either direction", async choices => {
+        const options = choiceFixture(false, choices);
+        options.examRow.payload.questions[0].choices = choices === 4 ? 5 : 4;
+        const { questions } = await choiceReview(options);
+        expect(questions[0].choices).toBe(choices);
+        expect(questions[0].explanation).toBeUndefined();
+        expect(questions[1].explanation).toBe("원본 1");
+    });
+
+    it("retains the original fifth option but no current explanation after an edit of one microsecond", async () => {
+        const options = choiceFixture();
+        options.examRow.updated_at = "2026-07-15T00:00:00.123457+00:00";
+        const { questions } = await choiceReview(options);
+        expect(questions.every(q => q.choices === 5 && !q.explanation)).toBe(true);
+    });
+
+    it("never substitutes a rewritten explanation or discloses withdrawn snapshot text", async () => {
+        const options = choiceFixture();
+        options.sessionRow.snapshot_questions[0].explanation = "private snapshot";
+        options.examRow.payload.questions[0].explanation = "수정본";
+        delete options.examRow.payload.questions[1].explanation;
+        const { questions } = await choiceReview(options);
+        expect(questions.map(q => q.explanation)).toEqual([undefined, undefined, "원본 2"]);
+    });
+
+    it("still checks the current metadata of each five-option question independently", async () => {
+        const options = choiceFixture();
+        options.examRow.payload.questions[0].pdfRegion = { page: 3, x: .1, y: .21, width: .3, height: .4 };
+        const { questions } = await choiceReview(options);
+        expect(questions[0].choices).toBe(5);
+        expect(questions[0].explanation).toBeUndefined();
+        expect(questions[1].explanation).toBe("원본 1");
+    });
+
+    it.each([
+        { owner_student_id: "other" }, { identity_type: "guest" }, { organization_id: "other" }, { exam_id: "other" },
+        { attempt_id: "other" }, { submitted_attempt_id: "other" }, { status: "in_progress" },
+        { assignment_id: "other" }, { assignment_revision: 2 }, { retake_mode: "custom" }, { retake_source_attempt_id: "other" },
+        { allowed_question_ids: [2, 2] }, { allowed_question_ids: [2] }, { allowed_question_ids: [1, 2, 3] },
+        { started_at: "2026-07-15T01:00:00.012346Z" }, { submitted_at: null }, { exam_updated_at: null },
+        { submitted_at: "2026-07-15T01:14:59.999999Z" },
+        { snapshot_version: "2026-07-15T00:00:00.123457Z" }, { snapshot_org: "other" }, { snapshot_exam: "other" },
+    ])("withholds ambiguous choices and current explanations on inconsistent session scope %j", async override => {
+        const options = choiceFixture(true);
+        const { questions } = await choiceReview({ ...options, sessionRow: { ...options.sessionRow, ...override } });
+        expect(questions.every(q => q.choices === 4 && !q.explanation)).toBe(true);
+    });
+
+    it.each([{ id: 1 }, { answer: 1 }, { choices: 6 }, { score: 22 }, { tags: {} }, { pdfRegion: undefined }])(
+        "rejects ambiguous or conflicting original definitions %j", async edit => {
+            const options = choiceFixture(true);
+            Object.assign(options.sessionRow.snapshot_questions[0], edit);
+            options.examRow.payload.questions[0].choices = 4;
+            const { questions } = await choiceReview(options);
+            expect(questions.every(q => q.choices === 4 && !q.explanation)).toBe(true);
+        },
+    );
+
+    it("retains the old fallback without a session and never releases a changed explanation on a read error", async () => {
+        const old = choiceFixture(false, 4);
+        const legacy = await choiceReview({ ...old, sessionRow: null });
+        expect(legacy.questions[0]).toMatchObject({ choices: 4, explanation: "원본 3" });
+        const missing = await choiceReview({ ...choiceFixture(), sessionRow: null });
+        expect(missing.questions.every(q => q.choices === 4 && !q.explanation)).toBe(true);
+        const error = await choiceReview({ ...old, sessionError: true });
+        expect(error.questions.every(q => !q.explanation)).toBe(true);
+    });
+
+    it("does not attach a later four-choice explanation to a purged five-choice session", async () => {
+        const options = choiceFixture();
+        options.examRow.payload.questions[0].choices = 4;
+        options.examRow.payload.questions[0].explanation = "선택지 변경 후 해설";
+        options.examRow.updated_at = "2026-07-15T01:00:00.012346+00:00";
+        const { questions } = await choiceReview({ ...options, sessionRow: null });
+        expect(questions[0].explanation).toBeUndefined();
+    });
+
+    it("skips the lookup when all counts follow from a fifth answer or a numeric question", async () => {
+        const paper: Exam = { ...exam, questions: [
+            { id: 1, number: 1, answer: 2, choices: 5 },
+            { id: 2, number: 2, answer: 5, choices: 5 },
+            { id: 3, number: 3, answer: 123, answerType: "numeric" },
+        ] };
+        const record = buildServerAttempt({
+            examId: paper.id, submissionId: "s", answers: { 1: 5, 2: 2 }, startedAt: attempt.startedAt,
+        }, paper, session, "attempt_s", attempt.finishedAt);
+        const { reads, questions } = await choiceReview({ singleAttempt: attemptToSupabaseRow(record), examRow: examToSupabaseRow(paper) });
+        expect(reads).toHaveLength(0);
+        expect(questions.slice(0, 2).every(q => q.choices === 5)).toBe(true);
+    });
+
+    it("only checks sessions for displayed choices or relevant notebook explanations", async () => {
+        const options = choiceFixture();
+        expect((await choiceReview(options, "save_note")).reads).toHaveLength(0);
+        const notebook = await choiceReview(options, "notebook");
+        expect(notebook.questions[0].explanation).toBe("원본 3");
+        for (const q of options.examRow.payload.questions) if (q.id !== 1) delete q.explanation;
+        expect((await choiceReview(options, "notebook")).reads).toHaveLength(0);
+        const { client, calls } = mockClient({ attemptRows: [attemptListRow(options.singleAttempt.payload)] });
+        await listStudentAttemptsWithGateway(client, session, true);
+        expect(calls.some(call => call.table === "omr_attempt_sessions")).toBe(false);
     });
 
     it("returns a trusted hash-free review projection that the page can render directly", async () => {
