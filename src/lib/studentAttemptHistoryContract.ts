@@ -263,7 +263,18 @@ function validTrustedBehavior(value: unknown): boolean {
             .every(positiveReviewIntegers);
 }
 
-export function studentTrustedOfficialReviewFromUnknown(value: unknown): StudentTrustedOfficialReview | null {
+// The server rounds each displayed question separately, then rounds the full-precision
+// sum once for the grade. A partial retake does not carry the original denominator.
+// Only the matching owner submission may account for this bounded difference.
+function matchesReviewTotal(sum: number, count: number, total: number, submitted: boolean): boolean {
+    const rounded = Math.round(sum * 100) / 100;
+    return total === rounded || (submitted && count > 0 && total === Math.round(total * 100) / 100
+        && Math.abs(total - rounded) <= (count + 1) * .005 + 1e-9);
+}
+
+export function studentTrustedOfficialReviewFromUnknown(
+    value: unknown, submitted?: StudentAttemptRecord | Attempt,
+): StudentTrustedOfficialReview | null {
     try {
         const root = ownReviewRecord(value);
         if (!root || !exactReviewKeys(root, TRUSTED_REVIEW_ROOT_KEYS) || root.gradingSource !== "canonical_submission"
@@ -273,15 +284,25 @@ export function studentTrustedOfficialReviewFromUnknown(value: unknown): Student
             || !denseReviewArray(root.weaknessGroups, 20) || !root.weaknessGroups.every(item => validWeakness(item, false))
             || !denseReviewArray(root.recommendations, 20) || !root.recommendations.every(item => validWeakness(item, true))
             || !validTrustedBehavior(root.behavior)) return null;
+        const owner = ownReviewRecord(submitted);
+        const rows = owner?.questionResults;
+        if (submitted !== undefined && (!owner || owner.status !== "completed" || owner.questionResultsSource !== undefined
+            || !denseReviewArray(rows, 500) || rows.length !== root.questionResults.length)) return null;
         const questionIds = new Set<number>();
         const resultIds = new Set<number>();
         let earnedScore = 0;
         let totalScore = 0;
+        let correctCount = 0;
         let gradedQuestionCount = 0;
         let ungradedQuestionCount = 0;
         for (let index = 0; index < root.questions.length; index += 1) {
             const question = root.questions[index] as Record<string, unknown>;
             const result = root.questionResults[index] as Record<string, unknown>;
+            if (Array.isArray(rows)) {
+                const stored = ownReviewRecord(rows[index]);
+                if (!stored || ["questionId", "questionNumber", "answerType", "selectedAnswer", "correctAnswer",
+                    "status", "earnedScore", "score"].some(key => stored[key] !== result[key])) return null;
+            }
             const questionId = Number(question.id);
             const resultId = Number(result.questionId);
             if (questionIds.has(questionId) || resultIds.has(resultId)
@@ -300,6 +321,7 @@ export function studentTrustedOfficialReviewFromUnknown(value: unknown): Student
                 || (question.answer !== undefined && question.answer !== correct)) return null;
             if (status === "correct") {
                 if (selected === undefined || correct === undefined || selected !== correct || result.earnedScore !== result.score) return null;
+                correctCount += 1;
                 gradedQuestionCount += 1;
                 earnedScore += Number(result.earnedScore);
                 totalScore += Number(result.score);
@@ -316,10 +338,6 @@ export function studentTrustedOfficialReviewFromUnknown(value: unknown): Student
                 ungradedQuestionCount += 1;
             }
         }
-        const roundScore = (number: number) => Math.round(number * 100) / 100;
-        earnedScore = roundScore(earnedScore);
-        totalScore = roundScore(totalScore);
-        const scorePercent = totalScore > 0 ? Math.round((earnedScore / totalScore) * 100) : 0;
         const score = ownReviewRecord(root.scoreSummary);
         if (!score || !exactReviewKeys(score, ["earnedScore", "gradedQuestionCount", "scorePercent", "totalScore", "ungradedQuestionCount"])
             || !reviewFinite(score.earnedScore) || Number(score.earnedScore) < 0
@@ -327,9 +345,11 @@ export function studentTrustedOfficialReviewFromUnknown(value: unknown): Student
             || !reviewFinite(score.scorePercent) || Number(score.scorePercent) < 0 || Number(score.scorePercent) > 100
             || !Number.isSafeInteger(score.gradedQuestionCount) || Number(score.gradedQuestionCount) < 0
             || !Number.isSafeInteger(score.ungradedQuestionCount) || Number(score.ungradedQuestionCount) < 0
-            || score.earnedScore !== earnedScore
-            || score.totalScore !== totalScore
-            || score.scorePercent !== scorePercent
+            || (owner && (owner.score !== score.earnedScore || owner.totalScore !== score.totalScore))
+            || !matchesReviewTotal(earnedScore, correctCount, score.earnedScore, !!owner)
+            || !matchesReviewTotal(totalScore, gradedQuestionCount, score.totalScore, !!owner)
+            || (correctCount === gradedQuestionCount && score.earnedScore !== score.totalScore)
+            || score.scorePercent !== (score.totalScore > 0 ? Math.round((score.earnedScore / score.totalScore) * 100) : 0)
             || score.gradedQuestionCount !== gradedQuestionCount
             || score.ungradedQuestionCount !== ungradedQuestionCount) return null;
         const serialized = JSON.stringify(root);

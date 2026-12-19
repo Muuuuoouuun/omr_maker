@@ -1,4 +1,4 @@
-import { evidencePosition } from "./questionResultBuilder";
+import { evidencePosition, questionDefinitionScore } from "./questionResultBuilder";
 import {
     studentAttemptRecordFromAttempt,
     studentAttemptReviewExamFromExam,
@@ -21,7 +21,7 @@ import {
     INITIAL_CAPACITY_EXCEEDED_ERROR,
     INITIAL_OPERATIONS_LIMITS,
 } from "@/lib/initialOperationsPolicy";
-import { questionWeight, type Attempt, type Exam, type QuestionResult } from "@/types/omr";
+import type { Attempt, Exam, QuestionResult } from "@/types/omr";
 import { isRemoteAssetStoredDataRef } from "@/lib/remoteAssetContract.server";
 import {
     attestCanonicalQuestionResultEvidence,
@@ -176,7 +176,7 @@ function exactCurrentQuestionMatchesSubmitted(
         && current.answerType === result.answerType
         && (current.answerType === "numeric" || (current.choices ?? submittedChoiceCount) === submittedChoiceCount)
         && current.answer === result.correctAnswer
-        && questionWeight(current, totalQuestions) === result.score
+        && questionDefinitionScore(current, totalQuestions) === result.score
         && sameOptionalString(current.label, result.label)
         && sameOptionalString(current.tags?.subject, result.subject)
         && sameOptionalString(current.tags?.unit, result.unit)

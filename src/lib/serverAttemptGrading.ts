@@ -10,6 +10,7 @@ import type {
 } from "@/lib/studentExamContract";
 import {
     gradeAttempt,
+    withOriginalWeights,
     type Attempt,
     type Exam,
     type FocusLossEvent,
@@ -133,7 +134,8 @@ export function gradeStudentAttemptOnServer(
     }
 
     const allowedQuestionIds = new Set(ticket.allowedQuestionIds);
-    const activeQuestions = exam.questions.filter(question => allowedQuestionIds.has(question.id));
+    const activeQuestions = withOriginalWeights(exam.questions.filter(question => allowedQuestionIds.has(question.id)),
+        exam.questions.length, clean(ticket.retakeSourceAttemptId) ? ticket.retakeMode : undefined);
     if (activeQuestions.length === 0 || activeQuestions.length !== allowedQuestionIds.size) {
         return { ok: false, error: "no_allowed_questions" };
     }
@@ -248,7 +250,8 @@ export function gradeTeacherForcedAttemptOnServer(
             return { ok: false, error: "invalid_retake_scope" };
         }
         // Canonical exam order is the stable grading/result ordering policy.
-        activeQuestions = exam.questions.filter(question => uniqueIds.has(question.id));
+        activeQuestions = withOriginalWeights(exam.questions.filter(question => uniqueIds.has(question.id)),
+            exam.questions.length, attempt.retake.mode);
         if (activeQuestions.length !== questionIds.length) {
             return { ok: false, error: "invalid_retake_scope" };
         }
@@ -267,7 +270,7 @@ export function gradeTeacherForcedAttemptOnServer(
         score: graded.earnedScore,
         totalScore: graded.totalScore,
     };
-    completed.questionResults = buildQuestionResults(exam, completed);
+    completed.questionResults = buildQuestionResults({ ...exam, questions: activeQuestions }, completed);
     Object.assign(completed, buildCanonicalQuestionResultEvidence(completed, completed.questionResults));
     return { ok: true, attempt: completed };
 }

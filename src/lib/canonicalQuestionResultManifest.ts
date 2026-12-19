@@ -1,4 +1,5 @@
 import type { Attempt, Exam, QuestionResult } from "@/types/omr";
+import { questionDefinitionScore } from "@/lib/questionResultBuilder";
 import { sha256HexUtf8 } from "@/lib/sha256";
 
 const DEFINITION_DOMAIN = "omr:canonical-question-definition-manifest:v1\n";
@@ -192,7 +193,7 @@ export function buildCanonicalExamDefinitionManifest(
         questionId: question.id,
         questionNumber: question.number,
         ...(question.answerType === "numeric" ? { answerType: "numeric" as const } : {}),
-        score: question.score || 0,
+        score: questionDefinitionScore(question, exam.questions.length),
         ...(typeof question.answer === "number" ? { correctAnswer: question.answer } : {}),
     } as QuestionResult)));
 }

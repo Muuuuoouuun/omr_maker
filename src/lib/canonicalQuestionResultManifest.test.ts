@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { QuestionResult } from "@/types/omr";
 import {
+    buildCanonicalExamDefinitionManifest,
     buildCanonicalQuestionResultEvidence,
     buildCanonicalQuestionResultManifest,
 } from "@/lib/canonicalQuestionResultManifest";
@@ -29,6 +30,24 @@ function row(overrides: Partial<QuestionResult>): QuestionResult {
 }
 
 describe("canonical question-result manifest", () => {
+    it("matches missing weights to sealed equal shares but never rounds an explicit edit into agreement", () => {
+        const exam = { questions: [
+            { id: 1, number: 1, answer: 2, score: 5 },
+            { id: 2, number: 2, answer: 3 },
+            { id: 3, number: 3, answer: 1 },
+        ] };
+        const expected = buildCanonicalQuestionResultManifest([
+            row({ score: 5 }),
+            row({ questionId: 2, questionNumber: 2, score: 33.33, correctAnswer: 3 }),
+            row({ questionId: 3, questionNumber: 3, score: 33.33, correctAnswer: 1 }),
+        ]);
+        expect(buildCanonicalExamDefinitionManifest(exam)).toEqual(expected);
+        exam.questions[0].score = 5.001;
+        expect(buildCanonicalExamDefinitionManifest(exam)).not.toEqual(expected);
+        exam.questions[0].score = -2;
+        expect(() => buildCanonicalExamDefinitionManifest(exam)).toThrow();
+    });
+
     it("uses byte-exact UTF-8 SHA-256 without a client crypto bundle", () => {
         expect(sha256HexUtf8("")).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         expect(sha256HexUtf8("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");

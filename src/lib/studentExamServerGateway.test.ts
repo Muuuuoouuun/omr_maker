@@ -10,6 +10,7 @@ import {
 } from "./studentExamServerGateway";
 import * as studentExamGatewayModule from "./studentExamServerGateway";
 import { buildQuestionResults } from "@/lib/questionResultBuilder";
+import { buildServerAttempt } from "@/lib/studentExamServerGrading";
 import { buildCanonicalQuestionResultEvidence } from "@/lib/canonicalQuestionResultManifest";
 import { buildRetakeHref } from "@/lib/retakeLinks";
 
@@ -500,6 +501,44 @@ describe("student exam server gateway", () => {
             identityType: "registered",
             groupId: "class-a",
         })).resolves.toEqual({ status: "group_denied" });
+    });
+
+    it("opens the exact missed subset of an automatically weighted exam and still rejects changed weights", async () => {
+        const paper: Exam = { ...exam, questions: [1, 2, 3].map(id => ({ id, number: id, answer: 1 })) };
+        const student = { studentId: "student-1", studentName: "학생 1", identityType: "registered" as const };
+        const owner = { ...student, organizationId: "org-1" };
+        const now = Date.parse("2026-08-05T00:12:00.000Z");
+        const source = buildServerAttempt({
+            examId: exam.id, submissionId: "original", answers: { 1: 1, 2: 3 }, startedAt: "2026-08-05T00:00:00.000Z",
+        }, paper, {
+            ...owner, name: student.studentName, kind: "student", issuedAt: now - 900_000, expiresAt: now + 900_000,
+        }, "source", "2026-08-05T00:10:00.000Z");
+        const open = (questionIds: number[], current = paper) => openStudentExamWithGateway({
+            ...mockClient().client,
+            from(table) {
+                const query = {
+                    eq() { return query; },
+                    async maybeSingle() {
+                        const data = table === "omr_attempts" ? { payload: source }
+                            : { id: exam.id, organization_id: exam.organizationId, payload: current };
+                        return { data, error: null };
+                    },
+                };
+                return { select: () => query };
+            },
+        }, {
+            examId: paper.id, pin: "4321", student,
+            retake: { sourceAttemptId: source.id, mode: "wrong", questionIds },
+        }, env, now, owner);
+        const result = await open([2, 3]);
+        if (result.status !== "allowed") throw new Error(result.status);
+        expect(parseStudentAttemptTicket(result.ticket, env, now)).toMatchObject({
+            allowedQuestionIds: [2, 3], retakeSourceAttemptId: source.id, retakeMode: "wrong",
+        });
+        await expect(open([2])).resolves.toEqual({ status: "invalid_questions" });
+        await expect(open([2, 3], {
+            ...paper, questions: paper.questions.map(q => q.id === 1 ? { ...q, score: 5 } : q),
+        })).resolves.toEqual({ status: "invalid_questions" });
     });
 
     it("binds retake question subsets into both the DTO and signed ticket", async () => {

@@ -446,6 +446,65 @@ describe("student attempt read gateway", () => {
         expect(serialized).not.toMatch(/questionResults(?:DefinitionManifest|FullEvidence)Hash/);
     });
 
+    it("compares automatic weights at row precision and keeps a partial retake scoped to its submitted rows", async () => {
+        const paper: Exam = { ...exam, questions: [1, 2, 3].map(id => ({
+            id, number: id, answer: 1, explanation: "해설 " + id,
+        })) };
+        const original = buildServerAttempt({
+            examId: paper.id, submissionId: "full", answers: { 1: 1, 2: 3 }, startedAt: attempt.startedAt,
+        }, paper, session, "original", attempt.finishedAt);
+        const retake = buildServerAttempt({
+            examId: paper.id, submissionId: "retry", answers: { 2: 1 }, startedAt: attempt.finishedAt,
+            retake: { mode: "wrong", questionIds: [2, 3], sourceAttemptId: original.id, createdAt: attempt.finishedAt },
+        }, paper, session, "retake", "2026-07-14T01:10:00.000Z");
+        const read = async (record: Attempt, current = paper) => {
+            const { client } = mockClient({
+                singleAttempt: attemptToSupabaseRow(record), examRow: examToSupabaseRow(current),
+                attemptRows: [attemptListRow(original)],
+            });
+            const result = await loadStudentAttemptWithGateway(client, record.id, session, async () => !!record.retake);
+            if (result.status !== "loaded") throw new Error(result.status);
+            return result.detail;
+        };
+        expect(original).toMatchObject({ totalScore: 100, score: 33.33 });
+        expect(original.questionResults!.map(row => row.score)).toEqual([33.33, 33.33, 33.33]);
+        const full = await read(original);
+        expect(full.retakeEligibleQuestionIds).toEqual([2, 3]);
+        expect(full.trustedReview?.questions.map(q => q.explanation)).toEqual(["해설 1", "해설 2", "해설 3"]);
+        expect(retake).toMatchObject({ totalScore: 66.67, score: 33.33 });
+        expect(retake.questionResults!.map(row => row.score)).toEqual([33.33, 33.33]);
+        const partial = await read(retake);
+        expect(partial.trustedReview?.questions.map(q => q.explanation)).toEqual(["해설 2", "해설 3"]);
+        expect(partial.recovery?.retake).toMatchObject({ targetCount: 2, recoveredCount: 1, recoveryRate: 50 });
+        expect(partial.retakeEligibleQuestionIds).toBeUndefined();
+        const edited = await read(original, {
+            ...paper, questions: paper.questions.map(q => q.id === 2 ? { ...q, score: 4 } : q),
+        });
+        expect(edited.retakeEligibleQuestionIds).toBeUndefined();
+        expect(edited.trustedReview?.questions[1]).not.toHaveProperty("explanation");
+    });
+
+    it("preserves a previously sealed 50/100 retake when the full paper now has four automatic weights", async () => {
+        const paper: Exam = { ...exam, questions: [1, 2, 3, 4].map(id => ({
+            id, number: id, answer: 1, explanation: "현재 해설",
+        })) };
+        // Older grading passed just the assigned questions into the equal split.
+        const submitted = buildServerAttempt({
+            examId: paper.id, submissionId: "historic", answers: { 2: 1, 3: 2 }, startedAt: attempt.startedAt,
+            retake: { mode: "wrong", questionIds: [2, 3], sourceAttemptId: "original", createdAt: attempt.startedAt },
+        }, { ...paper, questions: paper.questions.slice(1, 3) }, session, "historical", attempt.finishedAt);
+        const { client } = mockClient({ singleAttempt: attemptToSupabaseRow(submitted), examRow: examToSupabaseRow(paper) });
+        const result = await loadStudentAttemptWithGateway(client, submitted.id, session);
+        if (result.status !== "loaded") throw new Error(result.status);
+        expect(result.detail.trustedReview).toMatchObject({
+            gradingSource: "canonical_submission",
+            scoreSummary: { earnedScore: 50, totalScore: 100, scorePercent: 50 },
+            questionResults: [{ questionId: 2, score: 50 }, { questionId: 3, score: 50 }],
+        });
+        expect(result.detail.retakeEligibleQuestionIds).toBeUndefined();
+        expect(result.detail.exam.questions.some(q => q.explanation)).toBe(false);
+    });
+
     it("does not merge an explanation from an edited incompatible current definition", async () => {
         const editedExam = examToSupabaseRow({
             ...exam,

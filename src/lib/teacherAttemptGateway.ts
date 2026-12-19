@@ -984,8 +984,10 @@ export async function listTeacherAttemptsWithGateway(
             const record = row as Record<string, unknown>;
             const attempt = attemptFromSupabaseListRow({
                 ...record,
-                started_at: safeIso(record.started_at),
-                finished_at: safeIso(record.finished_at),
+                // The projection checks the sealed timestamps against PostgreSQL
+                // at microsecond precision. Normalize only unsealed legacy values.
+                started_at: record.grading_started_at == null ? safeIso(record.started_at) : record.started_at,
+                finished_at: record.grading_finished_at == null ? safeIso(record.finished_at) : record.finished_at,
                 ...(record.updated_at === undefined || record.updated_at === null
                     ? {} : { updated_at: safeIso(record.updated_at) }),
             }, attestCanonicalQuestionResultEvidence);

@@ -17,7 +17,7 @@ import {
     saveLocalExam,
 } from "@/lib/omrPersistence";
 import { attemptBelongsToSession, type StudentSession } from "@/utils/storage";
-import type { Attempt, Exam } from "@/types/omr";
+import type { Attempt, Exam, StoredDataRef } from "@/types/omr";
 import { INITIAL_CAPACITY_EXCEEDED_ERROR } from "@/lib/initialOperationsPolicy";
 
 type StudentAttemptDetailSource = "server" | "local";
@@ -34,6 +34,8 @@ export interface StudentAttemptClientDetail {
     attempt: Attempt;
     exam: Exam;
     source: StudentAttemptDetailSource;
+    /** Owner-detail only. Keep it separate from the attempt persisted to this device. */
+    handwritingRef?: StoredDataRef;
     retakeEligibleQuestionIds?: number[];
     trustedReview?: StudentTrustedOfficialReview;
     recovery?: StudentReviewRecovery;
@@ -115,7 +117,11 @@ export async function loadStudentOfficialAttempt(
 
     const result = await loadStudentCanonicalAttempt(attemptId);
     if (result.status === "loaded") {
-        const trustedReview = studentTrustedOfficialReviewFromUnknown(result.detail.trustedReview);
+        // A sign-in change in another tab must not mix this device's artifacts
+        // with a different signed owner's submission.
+        if (result.detail.attempt.id !== attemptId || result.detail.attempt.studentId !== session.studentId) return null;
+        const { handwritingRef } = result.detail;
+        const trustedReview = studentTrustedOfficialReviewFromUnknown(result.detail.trustedReview, result.detail.attempt);
         const attempt = withLocalServerConfirmation(withLocalStudentArtifacts(
             attemptFromStudentAttemptRecord(result.detail.attempt),
             session,
@@ -132,6 +138,8 @@ export async function loadStudentOfficialAttempt(
             attempt,
             exam,
             source: "server",
+            ...(handwritingRef?.store === "remote" && handwritingRef.kind === "attempt_handwriting"
+                && handwritingRef.attemptId === attempt.id ? { handwritingRef } : {}),
             ...(result.detail.retakeEligibleQuestionIds
                 ? { retakeEligibleQuestionIds: [...result.detail.retakeEligibleQuestionIds] }
                 : {}),

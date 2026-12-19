@@ -18,8 +18,16 @@ export function withEvidenceCoordinates(question: Question): Question {
     };
 }
 
-function roundScore(value: number): number {
+/** The score recorded in one grading row. Aggregate grading rounds only after summing. */
+function questionResultScore(question: Question, totalQuestions: number): number {
+    const value = questionWeight(question, totalQuestions);
     return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+/** Compare missing weights at the precision of the stored equal share. An
+ * explicit weight stays exact so an edited score cannot round into agreement. */
+export function questionDefinitionScore(question: Question, totalQuestions: number): number {
+    return question.score === undefined ? questionResultScore(question, totalQuestions) : question.score;
 }
 
 function isAnswered(selected: number | undefined): selected is number {
@@ -54,7 +62,7 @@ export function buildQuestionResults(exam: Exam, attempt: Attempt): QuestionResu
     return questions.map(question => {
         const selectedAnswer = attempt.answers[question.id];
         const status = resolveQuestionStatus(question, selectedAnswer);
-        const score = roundScore(questionWeight(question, totalQuestions));
+        const score = questionResultScore(question, totalQuestions);
         const timing = timingByQuestionId.get(question.id);
         const drawing = drawingByQuestionId.get(question.id);
         const answered = isAnswered(selectedAnswer);

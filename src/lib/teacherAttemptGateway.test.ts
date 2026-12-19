@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { INITIAL_OPERATIONS_LIMITS } from "@/lib/initialOperationsPolicy";
 import { attemptToSupabaseRow } from "@/lib/omrPersistence";
+import { buildServerAttempt } from "@/lib/studentExamServerGrading";
 import type { Attempt } from "@/types/omr";
 import * as teacherAttemptGateway from "./teacherAttemptGateway";
 import {
@@ -259,6 +260,72 @@ describe("teacher attempt gateway", () => {
             expect(new Date(result.meta.loadedAt).toISOString()).toBe(result.meta.loadedAt);
         }
         expect(filters).toContainEqual(["organization_id", "org-a"]);
+    });
+
+    function archivedRetakeRow() {
+        const startedAt = "2026-07-14T00:00:00.123456+00:00";
+        const finishedAt = "2026-07-14T00:01:00.123789Z";
+        const submitted = buildServerAttempt({
+            examId: "exam-1", submissionId: "retake", answers: { 2: 169 }, startedAt,
+            retake: { sourceAttemptId: "original", mode: "wrong", questionIds: [2], createdAt: finishedAt },
+        }, {
+            id: "exam-1", title: "수학", organizationId: "org-a", createdAt: "2026-07-10T00:00:00Z",
+            questions: [
+                { id: 1, number: 1, answer: 2, score: 2 },
+                { id: 2, number: 2, answerType: "numeric", answer: 169, score: 4,
+                    pdfRegion: { page: 1, x: 0.1, y: 0.6, width: 0.3, height: 0.3 } },
+            ],
+        }, {
+            kind: "student", identityType: "registered", studentId: "student", groupId: "class",
+            organizationId: "org-a", name: "학생", issuedAt: 0, expiresAt: Number.MAX_SAFE_INTEGER,
+        }, "attempt_retake", finishedAt);
+        // The archive RPC updates only the payload after grading.
+        const archived: Attempt = {
+            ...submitted, handwritingArchived: true, handwritingPlan: "academy",
+            drawingsRef: { store: "remote", key: "ink", kind: "attempt_handwriting", organizationId: "org-a",
+                attemptId: submitted.id, mimeType: "application/json", size: 512, updatedAt: "2026-07-14T00:02:00.123456Z" },
+        };
+        const projected = {
+            ...attemptListRow(archived),
+            started_at: "2026-07-14T00:00:00.123456Z", grading_started_at: startedAt,
+            finished_at: "2026-07-14T00:01:00.123789+00:00", grading_finished_at: finishedAt,
+        };
+        return JSON.parse(JSON.stringify(projected)) as typeof projected;
+    }
+
+    it("preserves the sealed session timestamps when listing a registered student's archived retake", async () => {
+        const row = archivedRetakeRow();
+        await expect(listTeacherAttemptsWithGateway(clientWithRows([row]).client, {
+            organizationId: "org-a", organizationName: "Org A",
+        })).resolves.toMatchObject({
+            status: "loaded",
+            attempts: [{
+                startedAt: row.grading_started_at, finishedAt: row.grading_finished_at,
+                retake: row.retake, identityType: "registered",
+                studentProfileId: "student", studentId: "student", handwritingArchived: true,
+                drawingsRef: row.drawings_ref, questionResultsFullEvidenceHash: row.question_results_full_evidence_hash,
+                questionResults: [{ questionId: 2, status: "correct", retakeSourceAttemptId: "original" }],
+            }],
+        });
+    });
+
+    it("rejects a changed sealed timestamp even if it encodes the same instant as the scalar", async () => {
+        const row = archivedRetakeRow();
+        row.grading_started_at = row.started_at;
+        await expect(listTeacherAttemptsWithGateway(clientWithRows([row]).client, {
+            organizationId: "org-a", organizationName: "Org A",
+        })).resolves.toMatchObject({ status: "service_unavailable", error: "Invalid canonical attempt collection" });
+    });
+
+    it.each(["started_at", "finished_at"])("rejects a one-microsecond disagreement in %s", async column => {
+        const row = {
+            ...attemptListRow(attempt),
+            grading_started_at: attempt.startedAt, grading_finished_at: attempt.finishedAt,
+            [column]: (column === "started_at" ? attempt.startedAt : attempt.finishedAt).replace(".000Z", ".000001+00:00"),
+        };
+        await expect(listTeacherAttemptsWithGateway(clientWithRows([row]).client, {
+            organizationId: "org-a", organizationName: "Org A",
+        })).resolves.toMatchObject({ status: "service_unavailable", error: "Invalid canonical attempt collection" });
     });
 
     it("round-trips the exact targeted assignment generation through the remote teacher list", async () => {

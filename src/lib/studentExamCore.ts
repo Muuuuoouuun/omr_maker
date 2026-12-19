@@ -12,6 +12,7 @@ import type {
     StoredPlanKey,
     SubQuestionAnswers,
 } from "@/types/omr";
+import { withOriginalWeights } from "@/types/omr";
 import type { ExamAccessSession } from "@/lib/examAccess";
 import type { StudentServerIdentity } from "@/lib/studentServerSession";
 
@@ -91,8 +92,10 @@ export function resolveRetakeScope(
     const validIds = [...new Set(retake.questionIds)].filter(id => examIds.has(id));
     if (validIds.length === 0) return { questions: exam.questions };
     const isFullScope = validIds.length >= exam.questions.length;
+    const scope = new Set(validIds);
+    const questions = isFullScope ? exam.questions : exam.questions.filter(q => scope.has(q.id));
     return {
-        questions: isFullScope ? exam.questions : exam.questions.filter(q => validIds.includes(q.id)),
+        questions: withOriginalWeights(questions, exam.questions.length, retake.mode),
         retake: {
             ...retake,
             questionIds: validIds,
