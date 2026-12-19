@@ -61,9 +61,50 @@ describe("generated practice for teacher review", () => {
         expect(safePractice(math, draft)).toBe(draft);
     });
 
-    it("keeps a neutral comparison or question number", () => {
-        const draft = { ...finding, hint: "②와 ④의 주어가 어떻게 다른가요?", retry: "2번 문항의 두 번째 조건을 다시 읽어 보세요." };
+    it.each([
+        "선택 번호를 가리고, 해당 문장의 주어 부분을 근거로 ④가 왜 일치하지 않는지 한 문장으로 다시 설명해 보세요.",
+        "답을 가리고 글의 주어를 짚어 ④가 원문과 어긋나는 이유를 한 문장으로 설명해 보세요.",
+        "4번 선지에서 근거가 되는 단어를 찾아보세요.",
+        "４ 번 선택지와 지문의 차이가 무엇인가요?",
+        "선지 (4)의 시제를 원문과 비교하세요.",
+        "네 번째 보기는 왜 지문과 다른가요?",
+        "넷째 선지와 같은 표현을 지문에서 찾아보세요.",
+        "❹번과 원문의 주어를 대조해 보세요.",
+        "답을 가리고 4번의 표현을 지문과 비교하세요.",
+        "②와 ④의 주어가 어떻게 다른가요?",
+        "③/④를 비교해 설명해 보세요.",
+        "Option 4에서 주어가 누구인가요?",
+    ])("removes the key from suggested practice without requiring a verdict in %s", text => {
+        const input = { ...reading, subject: "english" as const, correctAnswer: 4 };
+        const hintOnly = safePractice(input, { ...finding, hint: text });
+        expect(hintOnly.hint).toContain("연결어");
+        expect(hintOnly.retry).toBe(finding.retry);
+        const retryOnly = safePractice(input, { ...finding, retry: text });
+        expect(retryOnly.hint).toBe(finding.hint);
+        expect(retryOnly.retry).toContain("주어와 동사");
+        expect(retryOnly.retry).not.toMatch(/[④4４]/);
+    });
+
+    it.each([
+        "①과 ④의 주어가 어떻게 다른가요?",
+        "2단계와 2번 줄에서 어떤 조건을 썼나요?",
+        "두 번째 문단의 2번째 문장을 확인하세요.",
+        "답을 가리고 2번 문항의 두 번째 조건을 다시 읽어 보세요.",
+        "12번 문항의 ①에서 단서를 찾아보세요.",
+    ])("keeps other choices, question numbers and line numbers in %s", hint => {
+        const draft = { ...finding, hint };
         expect(safePractice(reading, draft)).toBe(draft);
+    });
+
+    it.each([
+        "식 ④와 식 (4)를 비교한 다음 4단계의 부호를 확인하세요.",
+        "보기 4x + 1에서 상수항은 무엇인가요?",
+        "답을 가리고 4x + 4 = 24에 넣어 검산해 보세요.",
+        "동전을 4번 던진 뒤 가능한 결과를 적어 보세요.",
+        "이 연산을 4번씩 반복하면 어떻게 되나요?",
+    ])("does not confuse a calculation with a math choice in %s", retry => {
+        const draft = { ...finding, retry };
+        expect(safePractice({ ...math, answerType: "choice", correctAnswer: 4 }, draft)).toBe(draft);
     });
 
     it("preserves the original evidence, linked steps and teacher review status", () => {

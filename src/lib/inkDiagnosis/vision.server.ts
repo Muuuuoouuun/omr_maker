@@ -125,6 +125,7 @@ transfer는 풀이가 완결되고 필기에 적힌 최종 답은 correctAnswer�
 function instructions(input: InkVisionInput) {
     const { subject, sitting, correctAnswer, selectedAnswer, previous } = input;
     const review = [system];
+    review.push("학생에게 보낼 hint와 retry는 한 문장씩 짧은 존댓말로 작성하라. 정답 선지 번호와 최종값, 그 답을 결정하는 구절을 주고 그대로 읽게 하지 마라. 찾을 위치나 대조할 대상을 알려 주고 학생이 직접 근거를 찾아 말하거나 써 보게 하라. 설명은 교사만 읽는다.");
     if (subject === "korean" || subject === "english") {
         review.push(`필기에 드러난 해석·문법 판단을 제공된 원문과 비교하라. 선지 자체를 지문의 사실이나 학생의 주장으로 간주하지 마라.
 선지의 내용이 원문과 맞는지 먼저 확인하고, 그 선지를 골라야 하는지는 발문에 따라 판단하라. ‘일치하지 않는 것’이나 ‘적절하지 않은 것’을 묻는다면 원문과 어긋나는 점이 그 선지를 정답으로 고르는 이유다. 이때 그 선지를 배제했다고 쓰지 마라.
@@ -138,9 +139,16 @@ function instructions(input: InkVisionInput) {
             : `영어는 원문을 영어로 인용하고, 부정·한정 표현, 접속어와 문단 전개, 대명사 지시 대상, 수 일치·시제·태 중 해당 근거를 한국어로 설명하라. 시제와 주어의 수를 따로 검토해 선지를 실제로 구별하는 조건만 설명하라.
 영어 선지를 비교할 때는 각 선지에 인쇄된 단어와 순서를 대조하라. 뉘앙스가 비슷하다는 이유만으로 서로 다른 단어의 뜻이 같다거나 같은 메모가 두 선지에 모두 맞는다고 단정하지 마라.
 수량 표현은 수식하는 명사까지 함께 인용하라. 전체가 복수라는 사실과 개별 대상 하나당 수량을 구분하라. 복수형이나 each만으로 대상 하나마다 여러 개·여러 번이라고 해석할 수 없다. 단위당 수량이 명시되지 않으면 전체에 대한 설명만 하고 횟수를 묻거나 단정하지 마라. 이 기준은 힌트와 재도전 과제에도 적용한다.`);
+        if (subject === "english") {
+            review.push("심경을 묻는다면 모호한 신체 반응만으로 감정의 방향을 정하지 마라. 사건의 결과, 화자의 말이나 평가 표현 등 방향을 구별하는 직접 근거를 인용하라. 같은 신체 반응은 다른 감정에서도 나타나므로 낱말을 맥락 없이 긍정·부정으로 분류하게 하지 마라.");
+        }
     } else {
         review.push(`부호·지수·분모, 부정 발문과 예외 조건을 확인하라. 경우를 열거하다 조건에 맞는 경우를 빠뜨렸다면 총수를 잘못 확정한 줄이 첫 근거다. 문항이 없으면 식 자체에서 검증되는 오류만 허용한다.
 별도의 '답' 표시가 없어도 단답형의 마지막 등식이 구하는 값까지 계산한 '=수'라면 그 수가 최종 답이다. 객관식은 중간 계산값 대신 마지막에 따로 표시한 선택지 번호(괄호나 동그라미)를 읽는다. 최종 답과 제출값의 불일치를 확인했다면 원인이 불명이어도 transfer다.`);
+    }
+    if (subject === "math") {
+        review.push("설명에는 직전 식, 적용할 연산, 실제로 달라진 항을 구분해 적어라. 이항은 양변에 어떤 수를 더하거나 뺄지로 검산하라. 미분은 원래 함수의 어느 항을 미분하면 무엇인지 확인하라. 원래 함수와 도함수, 식과 그 계산값을 혼동하지 마라.");
+        if (previous) review.push("두 풀이를 대조할 때는 필기에 실제로 적힌 항이나 기호를 나란히 제시하고 그 차이를 짧게 설명하라. 쓰지 않은 중간 식이나 학생이 무엇을 생각했는지 역으로 만들어 설명하지 마라. 서로 다른 수학적 대상이 일치한다고 쓰지 마라.");
     }
     if (sitting === "retake") {
         review.push("재시험이다. 지난 답이나 반복 원인을 추정하지 마라. retry에는 답을 가리고 해당 근거를 스스로 다시 설명해 보는 짧은 확인 과제를 써라.");
@@ -152,6 +160,7 @@ supported는 원문과 필기의 대조로 정답의 핵심 근거를 분명히 
 observed는 반드시 선택한 번호 옆에 보이는 딱 한 줄의 필기만 원문 그대로 적는다. 앞뒤 줄의 식이나 문구를 이어 붙이거나 풀이를 요약하지 마라. 여러 줄의 연결 관계는 explanation에서만 설명한다. hint와 retry에서는 답과 마지막 계산값을 노출하지 않는다.
 국어·영어 supported의 explanation에도 대응하는 인쇄 원문의 연속 구절을 “ ”에 넣어 인용하라. 선택지만 맞거나 밑줄, 짧은 단어 나열, 일부 사실 메모만 있어 결론과의 연결을 검증할 수 없으면 abstain이다. 학생이 완전히 이해했다거나 찍었다는 말은 하지 마라.`);
         if (subject === "korean" || subject === "english") {
+            review.push("주고받는 행위는 동사를 먼저 읽고 누가 누구에게 무엇을 건넸는지 양쪽을 대조하라. ‘A가 B에게서 받음’과 ‘B가 A에게 줌’의 방향은 같다. 명사형 어미, 능동과 피동, 주는 쪽과 받는 쪽을 그대로 구별하라. 정답에 맞추어 필기의 동사를 반대 의미로 고쳐 읽지 마라. 방향이 뒤집혔으면 reasoning, 모호하면 abstain이다.");
             review.push("독해에서는 선지의 내용을 참으로 보아도 거짓으로 보아도 학생이 적은 메모가 모두 성립하는지 확인하라. 둘 다 가능하다면 정답 번호를 근거로 빈틈을 채우지 말고 abstain이다. 대조가 필요한데 한쪽 사실만 적혀 있다면 다른 쪽을 지문에서 보충하지 마라. 학생이 두 사실을 모두 적고 관계가 분명하다면 첫 조건을 적은 줄을 짚고 설명에서 둘의 연결을 보여 준다. 단순한 화제·정의·준비 메모는 제외한다. 다른 줄에 명백한 모순이 남아 있다면 이 기준보다 reasoning을 우선한다.");
             if (!previous) {
                 review.push("근거를 고를 때 발문이 요구하는 관계가 우선이다. 변화·전환을 묻는다면 처음 상태만 적은 줄은 준비 단계다. 바뀐 상태가 처음 드러난 줄을 짚고 변화 전후를 설명하라. 조건을 적용한 결과를 묻는다면 용어의 정의만 적은 줄은 건너뛰고, 그 조건에서 어떤 결과가 생기는지 처음 연결한 줄을 짚어라. 요구한 관계가 보이지 않으면 추론해 채우지 마라.");
@@ -358,11 +367,22 @@ function quotesMultiplePerUnit(quote: string) {
         && /\b(?:twice|thrice|multiple|several|many|repeatedly|two|three|four|five|six|seven|eight|nine|ten|[2-9]|\d{2,})\b/.test(clause));
 }
 
+// A valid derivative does not establish f′ = f. This is a review guard,
+// not a symbolic equivalence test. Leave an explicit equation to the teacher.
+function unsupportedFunctionIdentity(writing: string, explanation: string) {
+    const claim = explanation.replace(/\s+/g, "").replace(/(?:원래|본래)의?함수/g, "원함수");
+    const assertion = /(?:도함수[가와는]원함수|원함수[가와는]도함수)[가와는](?:서로|완전히|정확히)?(.*)/.exec(claim);
+    if (!assertion || !/^(?:(?:일치|동일)[한합해하했]|같[다아습])/.test(assertion[1])
+        || /^(?:일치|동일)하지않/.test(assertion[1])) return false;
+    return !/^([a-z])['′](\([a-z]\))?=\1\2$/.test(writing.replace(/\s+/g, ""));
+}
+
 function groundedReasoning(input: InkVisionInput, observed: string, explanation: string, guidance = "") {
     const writing = observed.normalize("NFKC").trim();
     if (!/[\p{L}\p{N}]/u.test(writing)
         || /^(?:판독\s*불가|확인\s*불가|미상|불명확|근거\s*부족|모름|unknown|n\/a)$/i.test(writing)) return false;
     const language = input.subject === "korean" || input.subject === "english";
+    if (input.subject === "math" && unsupportedFunctionIdentity(writing, explanation)) return false;
     // An isolated answer does not show how the student got it. A final "= 13"
     // can be informative if the preceding calculation is visible.
     if ((language || input.stepIds.length === 1)
@@ -583,6 +603,12 @@ function parseDiagnosis(data: unknown, input: InkVisionInput): InkDiagnosis | nu
     if (kind === "transfer" && !matchesWrittenAnswer(observed, input)) return abstain(input);
     if (kind === "supported") {
         const expression = observed.normalize("NFKC").replace(/\s+/g, "");
+        // Reinterpreting a student's own words to fit a keyed option is not
+        // direct evidence of a valid solution, even at high model confidence.
+        if ((input.subject === "korean" || input.subject === "english")
+            && /(?:필기|메모|학생이\s*(?:쓴|적은))[^.?!\n]{0,48}(?:뜻|의미)(?:으)?로\s*(?:읽|보|해석|간주|봐)/.test(explanation)) {
+            return abstain(input);
+        }
         if (input.sitting !== "retake" || input.selectedAnswer !== input.correctAnswer
             || (!input.problemPng && !input.problemText) || input.stepIds.length < 2 || confidence !== "high"
             || /^(?:답(?:안)?[:=]?|[a-z]=|=)?\(?\d{1,3}\)?(?:번)?$/i.test(expression)) return abstain(input);

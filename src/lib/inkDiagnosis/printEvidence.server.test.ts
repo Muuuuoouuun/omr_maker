@@ -128,6 +128,31 @@ describe("printed citation evidence", () => {
         expect(match?.("“핵심을파악하지 못한 것은 학생 3명이었다”", "korean")).toEqual(unknown);
     });
 
+    it("matches one complete line-wrapped dialogue citation, retaining the writer's quote style", async () => {
+        const match = await build([item("After the rain. “The sky is clear!” he"), item("said with relief.", 80, 118)]);
+        for (const quote of ['"The sky is clear!" he said with relief', "“The sky is clear!” he said with relief"]) {
+            expect(verify(match, quote)).toMatchObject({ status: "verified", quote, boxes: [{}, {}] });
+        }
+        const reverse = await build([item('"The sky is clear!" he said with relief.')]);
+        expect(verify(reverse, "“The sky is clear!” he said")).toMatchObject({ status: "verified" });
+        for (const quote of [
+            '"The sky is not clear!" he said', '"The sky is clear!" he sai', '"The sky is clear" he said',
+            "“The sky is clear!” he never said", "The sky is clear! he said",
+        ]) expect(verify(match, quote)).toEqual(unknown);
+        expect(match?.('“After the rain”과 “"The sky is clear!" he said”', "english")).toEqual(unknown);
+        expect(match?.('““The sky is clear!” he never said', "english")).toEqual(unknown);
+        expect(match?.('""The sky is clear!" he never said"', "english")).toEqual(unknown);
+    });
+
+    it("rejects duplicate dialogue after normalization and negation just outside the quotation", async () => {
+        const quote = '"We can go home!" she said';
+        const match = await build([item("“We can go home!” she said"), item(quote, 80, 118)]);
+        expect(verify(match, quote)).toEqual(unknown);
+        const negated = await build([item("She did not “approve the plan” for them.")]);
+        expect(verify(negated, '"approve the plan" for them')).toEqual(unknown);
+        expect(verify(negated, 'She did not "approve the plan"')).toMatchObject({ status: "verified" });
+    });
+
     it("joins adjacent text runs in reading order without removing signs or punctuation", async () => {
         const match = await build([
             item("−15.7 degrees Celsius", 154, 100), item("fell to", 116, 100, 35), item("Water", 80, 100, 33),

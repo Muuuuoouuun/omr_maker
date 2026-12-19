@@ -28,7 +28,10 @@ type Approved = { image: PrintImage; lines: Line[] };
 const MAX_ITEMS = 6_000;
 const MAX_CHARS = 24_000;
 const MAX_LINES = 320;
-const normalize = (s: string) => s.normalize("NFKC").replace(/’/g, "'").replace(/\s+/gu, " ").trim().toLowerCase();
+// Match dialogue punctuation by shape, never by removing it. Keep the
+// explanation's exact substring for display and compare all printed locations.
+const normalize = (s: string) => s.normalize("NFKC").replace(/’/g, "'").replace(/[“”]/g, '"')
+    .replace(/\s+/gu, " ").trim().toLowerCase();
 const cleanMatrix = (m: number[]) => m?.length === 6 && m.every(Number.isFinite);
 // Detect labels before NFKC turns ① into a plain 1. A bare number in the
 // printed question, or a student's additional judgement, must stay distinct.
@@ -170,11 +173,15 @@ function excerpt(explanation: string, english: boolean) {
     if (typeof explanation !== "string" || explanation.length > 1_200) return;
     // Double quotes are the source convention. Single quotes often enclose the
     // student's own notes in the same explanation, including incorrect claims.
+    // Keep one level of quoted speech inside the citation. Stopping at the
+    // dialogue's closing mark could verify a sentence with an invented ending.
     const pattern = /[“”"「」]/u.test(explanation)
-        ? /“([^”\n]+)”|"([^"\n]+)"|「([^」\n]+)」/gu
+        ? /“(?:[^“”\n]|“[^“”\n]+”)+”|"[^"\n]+"|「[^」\n]+」|[“”"「」]/gu
         : /‘(?:[^’\n]|’(?=[a-zA-Z]))+’|(?<![a-zA-Z])'(?:[^'\n]|'(?=[a-zA-Z]))+'/gu;
     let found: string | undefined;
     for (const match of explanation.matchAll(pattern)) {
+        // An unmatched delimiter makes any inner quotation ambiguous.
+        if (match[0].length === 1) return;
         const quote = match[0].slice(1, -1).trim();
         const phrase = normalize(quote);
         if (quote.length > maxInkCitationChars(english) || /…|\.{2}|[\p{Cc}\p{Cf}]/u.test(quote)) return;

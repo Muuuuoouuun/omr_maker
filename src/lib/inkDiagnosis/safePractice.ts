@@ -6,6 +6,16 @@ type Context = Pick<InkVisionInput, "answerType" | "correctAnswer" | "subject" |
 const answerLabel = /(?:정답(?:번호)?|답안|답|최종(?:계산)?값|최종결과|구하는값|구한값|answer)(?:은|는|이|가|인|으로|is)?[:=]?(?:선택지|선지|보기|option)?$/;
 const verdict = /^(?:이|가|은|는|을|를|라는|이라는)?(?:정답|답(?:입|이|인|으)|맞(?:다|는|아|습|지)|옳|올바른|iscorrect|istherightanswer)/;
 
+// Naming the keyed option can give away a negative question even without
+// calling it correct. Keep equation and line labels, ordinals and counts.
+function namesChoice(before: string, after: string) {
+    if (/^(?:번(?:째)?)?(?:선택지|선지|보기)/.test(after)
+        || /(?:선택지|선지|보기|option|choice)(?:번호)?[:#]?$/.test(before)) return true;
+    if (!after.startsWith("번") || after.startsWith("번째")) return false;
+    if (/(?:단계|조건|문항|문제|식|문단|문장|그림|줄)[:#]?$/.test(before)) return false;
+    return !/^번(?:단계|조건|문항|문제|식|문단|문장|그림|줄|씩|반복|더|곱|나누|계산|시행|시도|던|뽑|읽)/.test(after);
+}
+
 // A number in a question, line label, coefficient or given condition is not
 // necessarily a proposed answer. Look for an explicit verdict or assignment.
 function revealsAnswer(field: string, { answerType, correctAnswer }: Context) {
@@ -13,28 +23,28 @@ function revealsAnswer(field: string, { answerType, correctAnswer }: Context) {
     let text = field.replace(/[①-⑤]/g, n => n + "번").normalize("NFKC").toLowerCase()
         .replace(/[*_“”‘’"'「」【】]/g, "").replace(/번\s*번/g, "번");
     if (choice) {
-        const ordinal = ["첫", "두", "세", "네", "다섯"][correctAnswer - 1];
-        text = text.replace(new RegExp(ordinal + "\\s*번째\\s*(?:보기|선지|선택지)", "g"), correctAnswer + "번");
+        const marked = ["❶➊➀⓵", "❷➋➁⓶", "❸➌➂⓷", "❹➍➃⓸", "❺➎➄⓹"][correctAnswer - 1];
+        const ordinal = ["첫(?:번)?째", "두번째|둘째", "세번째|셋째", "네번째|넷째", "다섯(?:번)?째"][correctAnswer - 1];
+        text = text.replace(new RegExp("[" + marked + "]\\s*번?", "g"), correctAnswer + "번")
+            .replace(/\s+번째/g, "번째")
+            .replace(new RegExp("(?:" + ordinal + ")\\s*(?=보기|선지|선택지)", "g"), correctAnswer + "번");
     }
     for (const hit of text.matchAll(/\d+(?:\.\d+)?/g)) {
         if (Number(hit[0]) !== correctAnswer) continue;
         const left = text.slice(0, hit.index).trimEnd();
         const right = text.slice(hit.index + hit[0].length);
-        if (/[-−÷/√^]$/.test(left) || /^[a-z]/.test(right) || /^\s*[-−+×÷*/^=]/.test(right)) continue;
+        if (/^[a-z]/.test(right) || /^\s*[-−+×÷*/^=]/.test(right)) continue;
         const before = left.replace(/\s+/g, "").replace(/[(\[]$/, "");
         const after = right.replace(/\s+/g, "").replace(/^[)\]]/, "");
+        if (choice && namesChoice(before, after)) return true;
+        if (/[-−÷/√^]$/.test(left)) continue;
         if (/^(?:번째?(?:문항|문제|식|조건|줄)|단계|째|까지|부터|이상|이하|미만|초과)/.test(after)) continue;
         const tail = choice ? after.replace(/^번(?:째)?(?:선택지|선지|보기)?/, "") : after;
 
         if (answerLabel.test(before) && (before.endsWith("인") || choice && after.startsWith("번")
             || /^(?:$|[.,!?]|이|인|입|라|야|다|였|예요|에요|가맞|가되|[을를](?:대입|검산|확인))/.test(tail))) return true;
         if (verdict.test(tail)) return true;
-        if (choice) {
-            if ((after.startsWith("번") || /(?:선지|선택지|보기|option|choice)$/.test(before))
-                && (/^(?:을|를)?(?:다시)?(?:골라|고르|선택하|선택해|택하|택해|찍으)/.test(tail)
-                    || /(?:choose|select|pick)(?:option|choice)?$/.test(before))) return true;
-            continue;
-        }
+        if (choice) continue;
         // Distinguish a proposed solution (a = 5) from a condition (x = 5일 때).
         const assigned = /(?:^|[(,:→가-힣])[a-z](?:=|의?값(?:은|이|인))$/.test(before);
         if (assigned && !/(?:주어진|주어지는|제시된|가령|예를들어|만약)[a-z]=$/.test(before)

@@ -516,6 +516,28 @@ describe("checking the evidence behind a correct retake", () => {
         expect(await analyzeInkVision({ ...solved, stepIds: [3] })).toMatchObject({ diagnosis: { kind: "abstain" } });
     });
 
+    it("does not reinterpret a student's verb in the opposite direction to justify a correct choice", async () => {
+        const task: InkVisionInput = {
+            ...solved, subject: "korean", answerType: "choice", correctAnswer: 2, selectedAnswer: 2,
+            problemText: "수민은 동생에게 책을 빌려 주었다. 책을 받은 사람은 누구인가?",
+        };
+        const original = "수민은 동생에게 책을 빌려 주었다";
+        const uncertain = {
+            ...supported, observed: "수민이 동생에게 빌림",
+            explanation: "“" + original + "”와 같습니다. 다만 필기의 ‘빌림’은 ‘빌려줌’의 뜻으로 읽힙니다.",
+        };
+        mockFetch.mockResolvedValueOnce(message(uncertain));
+        expect(await analyzeInkVision(task)).toMatchObject({ diagnosis: { kind: "abstain", stepId: null } });
+        expect(JSON.parse(String(mockFetch.mock.calls[0][1]?.body)).system).toContain("동사를 반대 의미로 고쳐 읽지 마라");
+        for (const finding of [
+            { ...uncertain, observed: "동생이 수민에게서 빌림", explanation: "“" + original + "”에서 동생은 책을 빌린 사람입니다." },
+            { ...uncertain, kind: "reasoning", explanation: "“" + original + "”에서 수민은 책을 빌려준 사람인데 필기에서는 빌린 사람입니다." },
+        ]) {
+            mockFetch.mockResolvedValueOnce(message(finding));
+            expect(await analyzeInkVision(task)).toEqual({ status: "ok", diagnosis: finding });
+        }
+    });
+
     it("preserves a visible contradiction despite the final answer score", async () => {
         mockFetch.mockResolvedValueOnce(message(diagnosis));
         expect(await analyzeInkVision(solved)).toEqual({ status: "ok", diagnosis });
@@ -553,6 +575,32 @@ describe("explicitly paired retake evidence", () => {
     const pair = (current: InkDiagnosis = verified, comparison = {}) => ({
         ...current,
         comparison: { ...repaired, currentStepId: current.stepId, currentObserved: current.observed, ...comparison },
+    });
+
+    it("drops a comparison that equates a derivative to the original function, retaining the independent check", async () => {
+        const task = { ...paired, problemText: "함수의 도함수를 구하여 대입하시오." };
+        const current = { ...verified, observed: "f'(x)=8x³+2", explanation: "일차항 2x의 도함수 2가 포함되었어요." };
+        const prior = { observed: "f'(x)=8x³" };
+        for (const explanation of [
+            "상수항이 포함되어 도함수가 원래 함수와 일치한다.",
+            "원함수와 도함수가 서로 같아요.",
+        ]) {
+            mockFetch.mockResolvedValueOnce(message(pair(current, { ...prior, explanation })));
+            expect(await analyzeInkVision(task)).toEqual({ status: "ok", diagnosis: current });
+            mockFetch.mockResolvedValueOnce(message(pair({ ...current, explanation })));
+            expect(await analyzeInkVision(task)).toMatchObject({ diagnosis: { kind: "abstain" } });
+        }
+        const explanation = "첫 식에는 없던 +2가 생겨 원래 함수의 일차항을 미분한 결과와 일치해요.";
+        mockFetch.mockResolvedValueOnce(message(pair(current, { ...prior, explanation })));
+        expect(await analyzeInkVision(task)).toMatchObject({ diagnosis: { comparison: { explanation } } });
+        expect(JSON.parse(String(mockFetch.mock.calls[0][1]?.body)).system).toContain("학생이 무엇을 생각했는지");
+    });
+
+    it("allows a written identity when the derivative really is the stated function", async () => {
+        const finding = { ...verified, observed: "f′(x)=f(x)", explanation: "지수함수의 도함수가 원래 함수와 일치해요." };
+        mockFetch.mockResolvedValueOnce(message(finding));
+        expect(await analyzeInkVision({ ...paired, previous: undefined, problemText: "f(x)=e^x에서 f′(x)는?" }))
+            .toEqual({ status: "ok", diagnosis: finding });
     });
 
     it("sends only the approved paired fields and returns one grounded correction", async () => {
