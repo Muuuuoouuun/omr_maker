@@ -53,11 +53,22 @@ function revealsAnswer(field: string, { answerType, correctAnswer }: Context) {
     return false;
 }
 
+// An English plural or a sequence alone supplies no exact count. Require
+// a quantity in the cited source before asking the learner for a number.
+function asksForCount(text: string, explanation: string) {
+    if (!/몇\s*(?:개|명|단계|차례|회|번(?!째|\s*(?:문항|문제|선지|보기|선택지)))/.test(text)) return false;
+    const quantities = /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|thirty|forty|fifty|(?:six|seven|eigh|nine)(?:teen|ty)|hundred|thousand|million|once|twice|thrice|dozen)\b/i;
+    return ![...explanation.matchAll(/“[^”\n]+”|"[^"\n]+"|「[^」\n]+」/g)].some(([quote]) => quantities.test(quote));
+}
+
 /** Only the generated practice fields can be copied into a student's comment. */
 export function safePractice(input: Context, diagnosis: InkDiagnosis): InkDiagnosis {
     const replaceHint = revealsAnswer(diagnosis.hint, input);
     const replaceRetry = revealsAnswer(diagnosis.retry, input);
-    if (!replaceHint && !replaceRetry) return diagnosis;
+    const checkQuantity = input.subject === "english" && (diagnosis.kind === "reasoning" || diagnosis.kind === "supported");
+    const countHint = checkQuantity && asksForCount(diagnosis.hint, diagnosis.explanation);
+    const countRetry = checkQuantity && asksForCount(diagnosis.retry, diagnosis.explanation);
+    if (!replaceHint && !replaceRetry && !countHint && !countRetry) return diagnosis;
     const guide = subjectGuide(input.subject);
     const transfer = diagnosis.kind === "transfer";
     const hint = transfer ? "풀이에 마지막으로 적은 답과 제출한 답을 비교하면 어떤 차이가 있나요?"
@@ -65,7 +76,9 @@ export function safePractice(input: Context, diagnosis: InkDiagnosis): InkDiagno
     const retry = transfer ? "답을 옮겨 적은 뒤 풀이의 마지막 줄과 다시 대조해 보세요." : guide.retry;
     return {
         ...diagnosis,
-        hint: replaceHint ? hint : diagnosis.hint,
-        retry: replaceRetry ? (input.sitting === "retake" ? "정답을 가리고 다시 풀어 보세요. " : "") + retry : diagnosis.retry,
+        hint: countHint ? "원문에서 수량을 알려 주는 표현은 무엇이고, 거기서 어디까지 알 수 있나요?"
+            : replaceHint ? hint : diagnosis.hint,
+        retry: countRetry ? "수량을 나타내는 말과 그 말이 꾸미는 대상을 찾아, 원문으로 확인되는 내용만 한 문장으로 써 보세요."
+            : replaceRetry ? (input.sitting === "retake" ? "정답을 가리고 다시 풀어 보세요. " : "") + retry : diagnosis.retry,
     };
 }

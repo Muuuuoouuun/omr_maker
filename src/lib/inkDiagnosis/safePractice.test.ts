@@ -12,6 +12,24 @@ const finding: InkDiagnosis = {
 };
 
 describe("generated practice for teacher review", () => {
+    it("separates a plural expression from a count stated in the cited text", () => {
+        const english = { ...reading, subject: "english" } as const;
+        const readingTask = {
+            ...finding, observed: "one decision only",
+            explanation: "원문은 “a sequence of decisions”라고 했어요.",
+            hint: "결정이 몇 개로 표현되는지 확인해 보시겠어요?",
+            retry: "몇 번 일어나는지 근거를 찾아 써 보세요.",
+        };
+        const qualified = safePractice(english, readingTask);
+        expect(qualified.hint).toContain("어디까지");
+        expect(qualified.retry).toContain("원문으로 확인되는");
+        expect(qualified.explanation).toBe(readingTask.explanation);
+        const stated = { ...readingTask, explanation: "본문에는 “They made three decisions.”라고 적혀 있어요." };
+        expect(safePractice(english, stated)).toBe(stated);
+        const ordinal = { ...readingTask, hint: "몇 번째 문장인가요?", retry: "몇 번 문항인지 찾아보세요." };
+        expect(safePractice(english, ordinal)).toBe(ordinal);
+    });
+
     it.each([
         "정답은 5입니다. 왜 그런지 설명해 보세요.",
         "정답이 ５가 되는 이유는 무엇인가요?",
