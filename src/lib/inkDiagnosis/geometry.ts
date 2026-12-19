@@ -408,6 +408,10 @@ export function hasSubstantiveInk(evidence: InkEvidence): boolean {
 
 /** Extract only the visible pen marks strictly within this question, in replay order. */
 export function extractInkEvidence(drawings: PdfDrawings, region: QuestionPdfRegion): InkEvidence {
+    return scanInk(drawings, region, false);
+}
+
+function scanInk(drawings: PdfDrawings, region: QuestionPdfRegion, recoverCurves: boolean): InkEvidence {
     if (!region || !isSafeInkRegion(region)) {
         return { region: { page: 0, x: 0, y: 0, width: 0, height: 0 }, steps: [], truncated: false };
     }
@@ -420,6 +424,7 @@ export function extractInkEvidence(drawings: PdfDrawings, region: QuestionPdfReg
 
     let chars = 0, points = 0, visibleCount = 0, fragmentCount = 0;
     let mask: Erasures | undefined;
+    let missedCurve = false;
     const strokes: Stroke[] = [];
     for (let i = paths.length - 1; i >= 0; i--) {
         const raw = paths[i];
@@ -442,15 +447,33 @@ export function extractInkEvidence(drawings: PdfDrawings, region: QuestionPdfReg
             if (bounds.right < x - padX || bounds.bottom < y - padY ||
                 bounds.left > x + width + padX || bounds.top > y + height + padY) continue;
             mask ??= new Erasures();
-            const path = polyline(parsed.points);
+            // Size-aware erasers follow the live straight segments. Only
+            // historical paths used quadratic interpolation on replay.
+            const path = size ? parsed.points : polyline(parsed.points);
             if (path.length > MAX_POINTS || !mask.add(path, eraserWidth, eraserHeight)) return limited;
             continue;
         }
-        // Whole-stroke containment avoids leaking work across a column or a
-        // neighboring question when a diagram or long annotation crosses it.
-        if (bounds.left < x || bounds.top < y || bounds.right > x + width || bounds.bottom > y + height) continue;
+        // A quadratic control point can sit outside the question without
+        // the drawn curve leaving it. Never clip a crossing stroke into it.
+        const outside = bounds.left < x || bounds.top < y || bounds.right > x + width || bounds.bottom > y + height;
+        if (outside) {
+            if (parsed.points.length < 3 || bounds.left < 0 || bounds.top < 0 || bounds.right > 1 || bounds.bottom > 1) continue;
+            const inside = (p: Point) => p.x > x && p.y > y && p.x < x + width && p.y < y + height;
+            if (!inside(parsed.points[0]) || !inside(parsed.points[parsed.points.length - 1])) continue;
+            if (!recoverCurves) {
+                missedCurve = true;
+                continue;
+            }
+        }
         const path = polyline(parsed.points);
         if (path.length > MAX_POINTS) return limited;
+        if (outside) {
+            // The maximum distance to each chord is bend / (4 * n²) <= .25pt
+            // in polyline(). Also leave room for the maximum pressure radius.
+            const margin = .25 + (parsed.width ?? 2) * 1.45 / 2;
+            const dx = margin / PAGE_WIDTH, dy = margin / PAGE_HEIGHT;
+            if (path.some(p => p.x <= x + dx || p.x >= x + width - dx || p.y <= y + dy || p.y >= y + height - dy)) continue;
+        }
         const pieces = mask ? mask.visible(path) : [path];
         if (!pieces) return limited;
         fragmentCount += pieces.length;
@@ -469,6 +492,9 @@ export function extractInkEvidence(drawings: PdfDrawings, region: QuestionPdfReg
             })),
         });
     }
+    // Only retry an otherwise empty crop. Preserve every existing line and
+    // feedback anchor, and replay later erasures in the same order on retry.
+    if (!strokes.length && missedCurve) return scanInk(drawings, region, true);
     const groups = groupLines(strokes);
     if (groups.length > MAX_STEPS) return limited;
     result.steps = groups.map(group => step(group, result.region))

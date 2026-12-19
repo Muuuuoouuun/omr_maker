@@ -667,6 +667,7 @@ export default function PDFViewer({
         mode: DrawingMode,
         color: string,
         width: number,
+        linear = false,
     ) => {
         if (points.length === 0) return;
         applyStrokeStyle(ctx, mode, color, width);
@@ -719,6 +720,10 @@ export default function PDFViewer({
             const next = points[i + 1];
             const currentX = current.x * rect.width;
             const currentY = current.y * rect.height;
+            if (linear) {
+                ctx.lineTo(currentX, currentY);
+                continue;
+            }
             const midX = ((current.x + next.x) / 2) * rect.width;
             const midY = ((current.y + next.y) / 2) * rect.height;
             ctx.quadraticCurveTo(currentX, currentY, midX, midY);
@@ -777,7 +782,9 @@ export default function PDFViewer({
                 ctx.save();
                 ctx.scale(metrics.rect.width / frame.width, metrics.rect.height / frame.height);
             }
-            drawSmoothPath(ctx, pathData.points, frame ?? metrics.rect, mode, color, width);
+            // Pixel erasing visits each captured point in a straight segment.
+            // Smoothing the return trip would restore ink at the turn.
+            drawSmoothPath(ctx, pathData.points, frame ?? metrics.rect, mode, color, width, !!frame);
             if (frame) ctx.restore();
         });
 

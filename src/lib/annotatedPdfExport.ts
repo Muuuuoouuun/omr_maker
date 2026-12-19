@@ -25,6 +25,7 @@ function drawSmoothPath(
     points: DrawPoint[],
     width: number,
     height: number,
+    linear: boolean,
 ) {
     if (points.length === 0) return;
     ctx.beginPath();
@@ -39,6 +40,10 @@ function drawSmoothPath(
 
     for (let index = 1; index < points.length - 1; index += 1) {
         const current = points[index];
+        if (linear) {
+            ctx.lineTo(current.x * width, current.y * height);
+            continue;
+        }
         const next = points[index + 1];
         const midX = ((current.x + next.x) / 2) * width;
         const midY = ((current.y + next.y) / 2) * height;
@@ -73,7 +78,7 @@ export function drawPdfDrawingsToCanvas(
             ctx.scale(width / frame.width, height / frame.height);
         }
         ctx.lineWidth = (parsed.width || (mode === "highlighter" ? 12 : mode === "eraser" ? 22 : 2)) * (frame ? 1 : scale);
-        drawSmoothPath(ctx, parsed.points, frame?.width ?? width, frame?.height ?? height);
+        drawSmoothPath(ctx, parsed.points, frame?.width ?? width, frame?.height ?? height, !!frame);
         if (frame) ctx.restore();
     }
 

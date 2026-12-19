@@ -30,10 +30,10 @@ function loadDocument() { fireEvent.click(screen.getByRole("button", { name: "ым
 
 describe("PDF viewer navigation", () => {
   it("captures a pixel eraser in page coordinates and projects it at the new zoom", () => {
-    const scale = vi.fn(), change = vi.fn();
+    const scale = vi.fn(), change = vi.fn(), lineTo = vi.fn(), quadraticCurveTo = vi.fn();
     vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({
       setTransform: vi.fn(), clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), scale,
-      beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), arc: vi.fn(), fill: vi.fn(),
+      beginPath: vi.fn(), moveTo: vi.fn(), lineTo, quadraticCurveTo, stroke: vi.fn(), arc: vi.fn(), fill: vi.fn(),
     } as unknown as CanvasRenderingContext2D);
     const props = { file, onLoadSuccess: loaded, enableDrawing: true, onDrawingsChange: change };
     const view = render(<PDFViewer {...props} />);
@@ -48,17 +48,26 @@ describe("PDF viewer navigation", () => {
     ));
     pointer("pointerdown", 256);
     pointer("pointermove", 512);
-    pointer("pointerup", 512);
+    pointer("pointermove", 256);
+    pointer("pointerup", 256);
     expect(change).toHaveBeenCalledTimes(1);
     const [page, paths] = change.mock.calls[0];
     expect(page).toBe(1);
     expect(JSON.parse(paths[0])).toEqual({
       mode: "eraser", width: 22, eraserSize: { x: 22 / 1024, y: 22 / 1448 },
-      points: [{ x: .25, y: .25 }, { x: .5, y: .25 }],
+      points: [{ x: .25, y: .25 }, { x: .5, y: .25 }, { x: .25, y: .25 }],
     });
+    const live = lineTo.mock.calls.slice();
+    expect(live).toEqual([[512, 362], [256, 362]]);
+    lineTo.mockClear();
     rect.mockReturnValue(new DOMRect(0, 0, 512, 724));
     view.rerender(<PDFViewer {...props} drawings={{ 1: paths }} />);
     expect(scale).toHaveBeenCalledWith(.5, .5);
+    expect(lineTo.mock.calls).toEqual(live);
+    expect(quadraticCurveTo).not.toHaveBeenCalled();
+    const legacy = JSON.stringify({ mode: "eraser", width: 22, points: JSON.parse(paths[0]).points });
+    view.rerender(<PDFViewer {...props} drawings={{ 1: [legacy] }} />);
+    expect(quadraticCurveTo).toHaveBeenCalledWith(256, 181, 192, 181);
   });
 
   it("keeps the input and drawing canvas mounted while navigating and preserves typed input", () => {

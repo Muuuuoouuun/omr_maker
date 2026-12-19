@@ -143,6 +143,35 @@ describe("question handwriting evidence", () => {
         expect(extractInkEvidence(drawings, { ...region, page: 10 }).steps).toEqual([]);
     });
 
+    it("recovers a fully visible curve when only its control points fall in the neighboring question", () => {
+        const crop = { ...region, y: .2 };
+        const above = { ...region, y: .02, height: .178 };
+        const curves = [
+            stroke([[.217, .214], [.223, .197], [.235, .218], [.236, .219]]),
+            stroke([[.24, .214], [.25, .197], [.259, .218], [.26, .219]]),
+        ];
+        const ink = extractInkEvidence({ 2: curves }, crop);
+        expect(hasSubstantiveInk(ink)).toBe(true);
+        expect(ink.steps).toEqual(extract(curves).steps);
+        expect(ink.steps[0].fragments.flatMap(f => f.points).every(p => p.y > crop.y)).toBe(true);
+        expect(extractInkEvidence({ 2: curves }, above).steps).toEqual([]);
+        const ordinary = stroke([[.29, .31], [.31, .32]]);
+        expect(extractInkEvidence({ 2: [ordinary, ...curves] }, crop))
+            .toEqual(extractInkEvidence({ 2: [ordinary] }, crop));
+        const erase = stroke([[.21, .21], [.27, .21]], { mode: "eraser", width: 30 });
+        expect(extractInkEvidence({ 2: [...curves, erase] }, crop).steps).toEqual([]);
+        expect(extractInkEvidence({ 2: [erase, ...curves] }, crop).steps[0].firstStroke).toBe(2);
+    });
+
+    it("does not clip or expose a crossing curve, thick edge mark or outside endpoint", () => {
+        expect(ids([
+            stroke([[.217, .114], [.223, .087], [.235, .118], [.236, .119]]),
+            stroke([[.217, .114], [.223, .097], [.235, .118], [.236, .119]], { width: 8 }),
+            stroke([[.217, .114], [.223, .127], [.235, .118], [.236, .099]]),
+            stroke([[.494, .214], [.511, .218], [.493, .221]]),
+        ])).toEqual([]);
+    });
+
     it("ignores invalid paths, legacy off-page marks and invalid crops without falling back to a whole-page extract", () => {
         const paths = [
             "", "broken", "M 0 0 C 10 10 20 20 30 30", "M -1 0 L 100 150",
@@ -273,6 +302,19 @@ describe("question handwriting evidence", () => {
         expect(ids([pen, stroke(points, eraser)])).toEqual(legacy);
         const stored = stroke(points, { ...eraser, eraserSize: normalizedEraserSize(22, { width, height }) });
         expect(ids([pen, stored])).toEqual(expected);
+    });
+
+    it("keeps a reversed pixel swipe erased up to its turning point without changing legacy erasers", () => {
+        const ink = [
+            stroke([[.322, .298], [.323, .295], [.329, .298], [.322, .305], [.329, .305]]),
+            stroke([[.332, .295], [.34, .296], [.333, .3], [.34, .304], [.332, .305]]),
+        ];
+        const swipe: [number, number][] = [[.25, .3], [.34, .3], [.25, .3]];
+        const tool = { mode: "eraser", width: 22 };
+        const current = stroke(swipe, { ...tool, eraserSize: normalizedEraserSize(22, { width: 1000, height: 1400 }) });
+        expect(ids([...ink, stroke(swipe, tool)])).toEqual([[1, 2]]);
+        expect(ids([...ink, current])).toEqual([]);
+        expect(ids([...ink, current, ...ink])).toEqual([[4, 5]]);
     });
 
     it("uses both dimensions on landscape paper and leaves later rewrites intact", () => {

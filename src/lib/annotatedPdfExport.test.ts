@@ -23,6 +23,20 @@ describe("annotated PDF export", () => {
         expect(ctx.getTransform().a).toBe(1);
     });
 
+    it("erases to the actual turning point of a pixel swipe and preserves legacy smoothing", () => {
+        const pen = JSON.stringify({ mode: "pen", width: 2, points: [{ x: .325, y: .3 }, { x: .338, y: .3 }] });
+        const swipe = { mode: "eraser", width: 22, points: [.25, .34, .25].map(x => ({ x, y: .3 })) };
+        const alpha = (normalized: boolean) => {
+            const ctx = createCanvas(1000, 1400).getContext("2d");
+            const eraserSize = normalized ? normalizedEraserSize(22, { width: 1000, height: 1400 }) : undefined;
+            const paths = [pen, JSON.stringify({ ...swipe, eraserSize })];
+            drawPdfDrawingsToCanvas(ctx as unknown as CanvasRenderingContext2D, paths, 1000, 1400);
+            return ctx.getImageData(332, 420, 1, 1).data[3];
+        };
+        expect(alpha(false)).toBe(255);
+        expect(alpha(true)).toBe(0);
+    });
+
     it("builds a raster PDF container from JPEG page bytes", async () => {
         const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
         const blob = buildRasterPdfFromJpegPages([
