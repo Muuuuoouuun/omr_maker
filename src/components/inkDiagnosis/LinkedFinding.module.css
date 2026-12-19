@@ -1,0 +1,71 @@
+.root {
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .55rem;
+    min-width: 0;
+    padding: .75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--foreground);
+    font-size: .9rem;
+    line-height: 1.55;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+.heading, .actions, .sheet figcaption {
+    display: flex;
+    gap: .3rem .5rem;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+}
+.heading strong { color: var(--text-primary); font-size: .95rem; }
+.root[data-change="repaired"] .heading strong { color: var(--retake); }
+.root[data-change="repeated"] .heading strong { color: var(--grade-red); }
+.root small, .sheet figcaption {
+    color: color-mix(in srgb, var(--muted) 65%, var(--foreground));
+    font-size: .8rem;
+}
+.root small { white-space: normal; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; }
+.pair > div { min-width: 0; border-inline-start: 3px solid var(--border); padding-inline-start: .65rem; }
+.pair > div:last-child { border-color: var(--retake); }
+.pair b { font-size: .83rem; }
+.pair p { margin: .15rem 0 0; white-space: pre-wrap; }
+.root button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: .25rem;
+    min-height: 44px;
+    padding: .4rem .5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: .83rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+.actions button { flex: 1 1 auto; }
+.actions button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.root button:hover { background: var(--background); }
+.root :is(button, .viewport):focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+.root .sheet { margin: 0; }
+.sheet figcaption { margin-bottom: .35rem; }
+.sheet figcaption b { color: var(--text-primary); }
+.viewport {
+    overflow: auto;
+    max-height: min(50dvh, 25rem);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: white;
+}
+.viewport img { display: block; width: 100%; height: auto; max-height: inherit; object-fit: contain; }
+.viewport[data-zoomed="true"] img { width: auto; min-width: 150%; max-width: none; max-height: none; }
+@container (min-width: 27rem) {
+    .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+}

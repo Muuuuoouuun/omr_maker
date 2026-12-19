@@ -96,7 +96,7 @@ describe("student handwriting result surface", () => {
     it("renders the handwriting panel only for the handwriting tab", () => {
         const page = readProjectFile("src/app/teacher/attempt/[attemptId]/page.tsx");
 
-        expect(page).toContain('import HandwritingPanel from "@/components/teacher/student-results/HandwritingPanel"');
+        expect(page).toContain('const HandwritingPanel = dynamic(() => import("@/components/teacher/student-results/HandwritingPanel"))');
         expect(page).toContain('activeView === "handwriting" ? (');
         expect(page).toContain("<HandwritingPanel");
         expect(page).toContain(') : activeView === "report" ? (');

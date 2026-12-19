@@ -124,6 +124,8 @@ export interface DemoDashboardData {
 }
 
 export interface DemoAttemptDetail {
+    /** Same generated snapshot as the selected sitting, including other students for cohort comparisons. */
+    cohort: DemoDashboardData;
     attempt: Attempt;
     exam: Exam;
     peerAttempts: Attempt[];
@@ -342,6 +344,7 @@ export function resolveDemoAttemptDetail(
     if (!exam) return null;
 
     return {
+        cohort: demo,
         attempt,
         exam,
         peerAttempts: demo.attempts.filter(candidate => candidate.examId === exam.id),

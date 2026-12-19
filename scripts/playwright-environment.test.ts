@@ -9,6 +9,7 @@ const syntheticCredentials = {
     OMR_UNRELATED_CREDENTIAL_SENTINEL: "synthetic-unrelated-secret-never-report",
     CLAUDE_API_KEY_KR1: "synthetic-claude-secret-never-report",
     VERCEL_TOKEN: "synthetic-vercel-secret-never-report",
+    ANTHROPIC_API_KEY: "synthetic-anthropic-secret-never-report",
     GEMINI_API_KEY: "synthetic-gemini-secret-never-report",
     SUPABASE_SERVICE_ROLE_KEY: "synthetic-supabase-secret-never-report",
     OMR_SUPABASE_SERVICE_ROLE_KEY: "synthetic-alternate-supabase-secret-never-report",
@@ -67,6 +68,7 @@ describe("Playwright configuration report boundaries", () => {
         expect(result.inheritedSentinel).toBe(syntheticCredentials.OMR_UNRELATED_CREDENTIAL_SENTINEL);
         expect(result.inheritedGeminiKey).toBe(syntheticCredentials.GEMINI_API_KEY);
         expect(result.serverEnvironment).toMatchObject({
+            ANTHROPIC_API_KEY: "",
             GEMINI_API_KEY: "",
             NEXT_PUBLIC_SUPABASE_URL: "",
             NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "",
@@ -83,6 +85,7 @@ describe("Playwright configuration report boundaries", () => {
             expect(accounts).toEqual([
                 expect.objectContaining({ organizationId: "default", plan: "free" }),
                 expect.objectContaining({ organizationId: "teacher_inkreview", plan: "pro" }),
+                expect.objectContaining({ organizationId: "teacher_inkacademy", plan: "academy" }),
             ]);
         } else {
             expect(result.baseURL).toBe("http://localhost:3193");

@@ -89,6 +89,10 @@ describe("demo data gating", () => {
         expect(detail?.attempt.id).toBe(targetAttemptId);
         expect(detail?.exam.id).toBe("mock-final-comprehensive");
         expect(detail?.peerAttempts.length).toBe(84);
+        expect(detail?.cohort.attempts.length).toBeGreaterThan(detail!.peerAttempts.length);
+        expect(detail?.cohort.attempts.find(item => item.id === targetAttemptId)).toBe(detail?.attempt);
+        expect(detail?.cohort.exams).toBe(detail?.exams);
+        expect(detail?.cohort.rosterStudents).toContain(detail?.rosterStudent);
         expect(detail?.peerAttempts.every(attempt => attempt.examId === detail.exam.id)).toBe(true);
         expect(resolveDemoAttemptDetail({ teacherId: "admin" }, targetAttemptId, now)).toBeNull();
         expect(resolveDemoAttemptDetail({ teacherId: "omr-showcase" }, "missing", now)).toBeNull();

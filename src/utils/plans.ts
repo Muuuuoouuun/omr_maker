@@ -194,7 +194,7 @@ export const PLAN_ENTITLEMENT_COPY: Record<PlanEntitlementKey, PlanEntitlementCo
     },
     solutionTracking: {
         label: "풀이 추적 · 과거 오답 연결",
-        description: "학생별 풀이 시간과 답안 조작, 관련 오답을 비교하고 보관된 필기를 획 순서대로 확인합니다.",
+        description: "본시험·재시험의 필기와 이전 오답을 비교합니다. 풀이에서 다시 볼 지점을 표시하고 학생에게 질문을 돌려줄 수 있습니다.",
     },
     multiTeacher: {
         label: "다중 선생님",

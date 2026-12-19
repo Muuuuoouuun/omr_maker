@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { isInkComment } from "@/lib/inkDiagnosis/feedback";
+import { focusLabel } from "@/lib/inkDiagnosis/focus";
 import {
     BookOpen,
     CheckCircle2,
@@ -85,6 +87,7 @@ import {
 } from "@/lib/studentAttemptReceipt";
 import { downloadRemoteStudentHandwriting } from "@/lib/studentRemoteHandwritingClient";
 
+const StudentInkPair = dynamic(() => import("@/components/inkDiagnosis/StudentInkPair"), { ssr: false });
 const PDFViewer = dynamic(() => import("@/components/PDFViewer"), { ssr: false });
 
 type StudentReviewModel = Omit<StudentTrustedOfficialReview, "gradingSource"> & {
@@ -446,8 +449,12 @@ function QuestionCard({
 
 export default function ReviewPage() {
     const params = useParams();
-    const router = useRouter();
     const id = params?.attemptId as string;
+    return <AttemptReview key={id} id={id} />;
+}
+
+function AttemptReview({ id }: { id: string }) {
+    const router = useRouter();
 
     const [attempt, setAttempt] = useState<Attempt | null>(null);
     const [attemptSource, setAttemptSource] = useState<ReviewAttemptSource>(null);
@@ -460,6 +467,7 @@ export default function ReviewPage() {
     const [submissionRetryFeedback, setSubmissionRetryFeedback] = useState("");
     const [submissionRetryPin, setSubmissionRetryPin] = useState("");
     const [restoredDrawings, setRestoredDrawings] = useState<PdfDrawings | undefined>(undefined);
+    const [signedDrawingsOrganizationId, setSignedDrawingsOrganizationId] = useState<string>();
     const [pdfFile, setPdfFile] = useState<File | null>(null);
     const [pdfLoadFailed, setPdfLoadFailed] = useState(false);
     useEffect(() => {
@@ -468,6 +476,7 @@ export default function ReviewPage() {
         return () => cancelAnimationFrame(frame);
     }, [attempt?.id, exam, id]);
     const [filterWrong, setFilterWrong] = useState(false);
+    const [openInkId, setOpenInkId] = useState<string | null>(null);
     const [selectedQuestionId, setSelectedQuestionId] = useState<number | null>(null);
     const [openExplanations, setOpenExplanations] = useState<Record<number, boolean>>({});
     const [openQuestionBoxes, setOpenQuestionBoxes] = useState<Record<number, boolean>>({});
@@ -546,6 +555,12 @@ export default function ReviewPage() {
             }
             // Reset the error flag so a retry starts clean.
             setLoadError(false);
+            setOpenInkId(null);
+            setReturnedFeedback(null);
+            setTeacherMarkupDrawings(undefined);
+            setRestoredDrawings(undefined);
+            setSignedDrawingsOrganizationId(undefined);
+            setHandwritingUnavailable(false);
             const session = getSession();
             if (!session) {
                 setAccessDenied(true);
@@ -586,6 +601,7 @@ export default function ReviewPage() {
                         "공식 결과는 서버에 보관되어 있습니다. 브라우저 저장 공간을 확인해주세요.",
                     );
                 }
+                if (cancelled) return;
                 setSubmissionReceipt(nextReceipt);
                 // Attempt-stored notes are authoritative; the legacy local queue
                 // only backfills questions never migrated onto the attempt.
@@ -607,16 +623,22 @@ export default function ReviewPage() {
                 }
 
                 if (session?.studentId) {
+                    const organizationId = detail.handwritingRef?.organizationId ?? found.organizationId ?? session.workspaceId;
+                    const belongsToReview = (feedback: AttemptFeedback | null): feedback is AttemptFeedback =>
+                        !!feedback && feedback.attemptId === found.id && feedback.examId === found.examId
+                        && feedback.status === "returned"
+                        && (!feedback.studentProfileId || feedback.studentProfileId === session.studentId)
+                        && (!feedback.organizationId || !organizationId || feedback.organizationId === organizationId);
                     try {
                         const feedback = await loadStudentReturnedFeedbackForAttempt(found.id, session.studentId);
-                        if (feedback && !cancelled) {
+                        if (belongsToReview(feedback) && !cancelled) {
                             setReturnedFeedback(feedback);
                             const markup = await loadFeedbackMarkupDrawings(feedback);
                             if (!cancelled && markup) setTeacherMarkupDrawings(markup);
                             void markStudentFeedbackOpened(feedback.id, session.studentId).then(async () => {
                                 if (cancelled) return;
                                 const refreshed = await loadStudentReturnedFeedbackForAttempt(found.id, session.studentId);
-                                if (!cancelled && refreshed) setReturnedFeedback(refreshed);
+                                if (!cancelled && belongsToReview(refreshed)) setReturnedFeedback(refreshed);
                             });
                         }
                     } catch {
@@ -624,13 +646,14 @@ export default function ReviewPage() {
                     }
                 }
 
+                if (cancelled) return;
                 const inlineDrawings = hasDrawings(found.drawings) ? found.drawings : undefined;
                 if (inlineDrawings) {
                     setRestoredDrawings(inlineDrawings);
                     setHandwritingUnavailable(false);
                 }
 
-                const drawingsRef = found.handwriting?.strokesRef || found.drawingsRef;
+                const drawingsRef = detail.handwritingRef ?? found.handwriting?.strokesRef ?? found.drawingsRef;
                 if (drawingsRef) {
                     const drawingsPromise = drawingsRef.store === "remote"
                         ? loadMyAttemptHandwriting(found.id).then(handwriting => (
@@ -644,6 +667,14 @@ export default function ReviewPage() {
                             if (cancelled) return;
                             if (drawings) {
                                 setRestoredDrawings(drawings);
+                                // A local cache may supply fallback drawings, but it cannot establish
+                                // ownership of a linked original exam for the comparison view.
+                                if (detail.source === "server" && detail.handwritingRef === drawingsRef
+                                    && drawingsRef.store === "remote" && drawingsRef.kind === "attempt_handwriting"
+                                    && drawingsRef.key && drawingsRef.attemptId === found.id
+                                    && (!drawingsRef.examId || drawingsRef.examId === found.examId)) {
+                                    setSignedDrawingsOrganizationId(drawingsRef.organizationId);
+                                }
                                 setHandwritingUnavailable(false);
                             } else if (found.drawings) {
                                 setRestoredDrawings(found.drawings);
@@ -845,6 +876,9 @@ export default function ReviewPage() {
     const retakeDefinitionUnavailable = attemptSource === "server"
         && serverRetakeEligibleQuestionIds.length === 0
         && questionResults.some(result => result.status === "wrong" || result.status === "unanswered");
+    const sourceReviewId = attempt.retake?.sourceAttemptId;
+    const sourceReview = attemptSource === "server" && sourceReviewId && sourceReviewId !== attempt.id
+        && /^[A-Za-z0-9_-]{1,256}$/.test(sourceReviewId) ? `/student/review/${sourceReviewId}` : null;
     const weaknessGroups = reviewModel.weaknessGroups;
     const recommendationGroups = reviewModel.recommendations;
     const behaviorSummary = reviewModel.behavior;
@@ -1419,7 +1453,7 @@ export default function ReviewPage() {
                                 <Target size={17} />
                                 <strong>오답 재시험</strong>
                             </div>
-                            <p>이번 시험에서 틀린 문항을 바로 다시 풉니다.</p>
+                            {retakeQuestionIds.length > 0 && <p>이번 시험에서 틀린 문항을 바로 다시 풉니다.</p>}
                             {sourceRecovery && sourceRecovery.recoveredQuestionIds.length > 0 && (
                                 <p className="student-review-success-note" style={{ marginBottom: '0.6rem' }}>
                                     재시험에서 {sourceRecovery.recoveredQuestionIds.length}문항을 다시 맞혔어요.
@@ -1434,9 +1468,18 @@ export default function ReviewPage() {
                                         <Repeat2 size={15} />
                                         오답만
                                     </Link>
+                                ) : retakeDefinitionUnavailable && sourceReview ? (
+                                    <>
+                                        <span role="status" className="student-review-muted-note">
+                                            이번 재시험의 남은 문항만으로 새 시험을 시작할 수 없어요. 이전 시험에서 다시 풀 수 있는 오답을 확인하세요.
+                                        </span>
+                                        <Link prefetch={false} href={sourceReview} className="btn btn-secondary student-review-full-button">
+                                            이전 시험 오답 보기
+                                        </Link>
+                                    </>
                                 ) : retakeDefinitionUnavailable ? (
                                     <span role="status" className="student-review-muted-note">
-                                        제출 당시 문항 정의가 현재 시험과 달라 자동 재시험을 만들 수 없습니다.
+                                        현재 시험과 제출 당시 문항을 대조할 수 없어 자동 재시험을 만들 수 없습니다.
                                     </span>
                                 ) : (
                                     <span className="student-review-success-note">재시험할 오답이 없습니다</span>
@@ -1528,7 +1571,23 @@ export default function ReviewPage() {
                                                 }}
                                             >
                                                 <strong style={{ marginRight: "0.4rem" }}>{comment.questionNumber}번</strong>
-                                                <span>{comment.body}</span>
+                                                <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{comment.body}</span>
+                                                {isInkComment(comment) && focusLabel(comment.inkFocus) &&
+                                                    <small style={{ display: "block", marginTop: ".35rem", color: "var(--primary)" }}>
+                                                        다음에 확인할 것 · {focusLabel(comment.inkFocus)}
+                                                    </small>}
+                                                {isInkComment(comment) && restoredDrawings && (
+                                                    <div style={{ marginTop: ".5rem" }}>
+                                                        <button type="button" className="btn btn-secondary"
+                                                            aria-expanded={openInkId === comment.id}
+                                                            onClick={() => setOpenInkId(openInkId === comment.id ? null : comment.id)}>
+                                                            {openInkId === comment.id ? "필기 닫기" : "선생님이 짚은 필기 보기"}
+                                                        </button>
+                                                        {openInkId === comment.id && <StudentInkPair key={attempt.id + comment.id}
+                                                            attempt={attempt} comment={comment} results={questionResults} drawings={restoredDrawings}
+                                                            trustedReview={trustedReview} serverRecovery={serverRecovery} currentRemote={signedDrawingsOrganizationId} />}
+                                                    </div>
+                                                )}
                                             </div>
                                         ))}
                                     </div>

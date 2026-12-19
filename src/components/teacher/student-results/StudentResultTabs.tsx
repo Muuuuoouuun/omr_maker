@@ -8,6 +8,7 @@ import styles from "./StudentResultHub.module.css";
 interface StudentResultTabsProps {
     attemptId: string;
     activeView: StudentResultView;
+    requestedQuestionNumber?: number | null;
 }
 
 const tabs: Array<{
@@ -25,7 +26,7 @@ function focusTab(view: StudentResultView): void {
     document.getElementById(`student-result-tab-${view}`)?.focus();
 }
 
-export default function StudentResultTabs({ attemptId, activeView }: StudentResultTabsProps) {
+export default function StudentResultTabs({ attemptId, activeView, requestedQuestionNumber }: StudentResultTabsProps) {
     const handleKeyDown = (event: React.KeyboardEvent<HTMLAnchorElement>, index: number) => {
         let nextIndex: number | null = null;
 
@@ -50,7 +51,7 @@ export default function StudentResultTabs({ attemptId, activeView }: StudentResu
                         key={view}
                         id={`student-result-tab-${view}`}
                         className={`${styles.tab} ${isSelected ? styles.tabSelected : ""}`}
-                        href={buildStudentResultHref(attemptId, view)}
+                        href={buildStudentResultHref(attemptId, view, requestedQuestionNumber ?? undefined)}
                         role="tab"
                         aria-selected={isSelected}
                         aria-controls={`student-result-panel-${view}`}

@@ -93,6 +93,8 @@
 
 .feedbackForm label {
   display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
   color: var(--foreground);
   font-size: 0.78rem;
@@ -101,6 +103,8 @@
 
 .feedbackForm textarea,
 .feedbackForm input[type="datetime-local"] {
+  min-width: 0;
+  max-width: 100%;
   width: 100%;
   padding: 0.6rem;
   color: #0f172a;
@@ -118,6 +122,12 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.feedbackActions button:disabled {
+  opacity: .52;
+  cursor: not-allowed;
+  box-shadow: none;
 }
 
 .feedbackActions {
@@ -619,6 +629,8 @@
 
 .reportActions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   justify-content: flex-end;
   margin-bottom: 0.75rem;
 }
@@ -1206,6 +1218,12 @@
 
   .viewModeGroup {
     justify-content: flex-start;
+  }
+}
+
+@media (max-width: 400px) {
+  .feedbackActions {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

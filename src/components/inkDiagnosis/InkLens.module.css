@@ -1,0 +1,279 @@
+.lens {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    min-width: 0;
+    container-type: inline-size;
+    color: var(--foreground);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-size: .84rem;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+}
+
+.toolbar,
+.playback,
+.steps {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .35rem .65rem;
+}
+
+.toolbar {
+    flex-wrap: wrap;
+}
+
+.toolbar strong {
+    margin-right: auto;
+    white-space: nowrap;
+}
+
+.tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+}
+
+.tools:empty {
+    display: none;
+}
+
+.lens button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    gap: .32rem;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    color: inherit;
+    font: inherit;
+    font-weight: 650;
+    white-space: nowrap;
+    cursor: pointer;
+    touch-action: manipulation;
+    padding-inline: .55rem;
+}
+
+.lens button:disabled,
+.lens input:disabled {
+    opacity: .6;
+    cursor: default;
+}
+
+.lens button:focus-visible,
+.lens input:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 1px;
+}
+
+@media (hover: hover) {
+    .lens .control:hover:not(:disabled),
+    .steps button:hover:not([aria-checked="true"]) {
+        background: var(--background);
+        border-color: var(--border);
+    }
+}
+
+.lens button[aria-pressed="true"] {
+    color: var(--text-primary);
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.lens .focus {
+    background: var(--grade-red-soft);
+    color: color-mix(in srgb, var(--grade-red) 84%, var(--foreground));
+    font-weight: 750;
+}
+
+.paper {
+    height: clamp(12rem, 53cqi, min(55vh, 26rem));
+    overflow: auto;
+    border-block: 1px solid var(--border);
+    background: #fff;
+}
+
+.paper:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: -2px;
+}
+
+.paper > svg {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    display: block;
+    touch-action: manipulation;
+}
+
+.overview {
+    width: 100%;
+    height: clamp(10rem, 48cqi, 18rem);
+    display: block;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: white;
+}
+
+.brackets {
+    fill: none;
+    pointer-events: none;
+    stroke: #be213e;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.brackets path {
+    vector-effect: non-scaling-stroke;
+}
+
+.playback {
+    gap: .75rem;
+}
+
+.playback input[type="range"] {
+    flex: 1 1 0;
+    min-width: 0;
+    width: 100%;
+    accent-color: var(--primary);
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    border: 0;
+    min-height: 44px;
+}
+
+.playback span {
+    white-space: nowrap;
+    font-size: .8rem;
+    text-align: right;
+    min-width: 3.5rem;
+}
+
+.source {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .2rem .5rem;
+    font-size: .78rem;
+    color: color-mix(in srgb, var(--muted) 80%, var(--foreground));
+    padding: 0 .95rem .72rem;
+}
+
+.source span {
+    word-break: keep-all;
+}
+
+.steps {
+    position: relative;
+    border-top: 1px solid var(--border);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    scroll-padding-inline: .65rem;
+}
+
+.steps button {
+    position: relative;
+    background: var(--background);
+    font-weight: 750;
+    flex-shrink: 0;
+}
+
+.steps button[aria-checked="true"] {
+    background: var(--primary);
+    color: #fff;
+}
+
+.steps button[data-marked="true"] {
+    box-shadow: inset 0 0 0 1px var(--grade-red-line);
+    color: color-mix(in srgb, var(--grade-red) 84%, var(--foreground));
+    background: var(--grade-red-soft);
+}
+
+.steps button[data-marked="true"]::after {
+    content: "";
+    position: absolute;
+    width: 1.15rem;
+    bottom: .43rem;
+    border-bottom: 2px solid currentColor;
+    border-radius: 50%;
+    transform: rotate(-5deg);
+}
+
+.steps button[data-marked="true"][aria-checked="true"] {
+    color: #fff;
+    background: #ae203a;
+}
+
+.notice {
+    padding: .25rem .75rem .7rem;
+    color: var(--text-warning);
+    font-size: .8rem;
+}
+
+@container (max-width: 25rem) {
+    .toolbar,
+    .playback,
+    .steps {
+        padding-inline: .45rem;
+        gap: .3rem;
+    }
+
+    .lens button {
+        padding-inline: .4rem;
+        font-size: .81rem;
+    }
+
+    .tools {
+        justify-content: space-between;
+        flex-grow: 1;
+    }
+
+    .tools .control:only-child {
+        margin-left: auto;
+    }
+}
+
+@container (max-width: 21rem) {
+    .source {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        padding-inline: .75rem;
+        overflow-wrap: anywhere;
+    }
+}
+
+@container (max-width: 14rem) {
+    .playback {
+        flex-wrap: wrap;
+        justify-content: space-between;
+    }
+
+    .playback input[type="range"] {
+        flex-basis: 100%;
+        order: 1;
+    }
+
+    .playback span { min-width: 0; }
+}
+
+@container (max-width: 9rem) {
+    .toolbar, .playback, .source, .steps { padding-inline: .2rem; }
+    .toolbar strong, .playback span, .lens .control, .lens .focus {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        max-width: 100%;
+    }
+    .tools { min-width: 0; }
+    .lens .control, .lens .focus {
+        padding-inline: .12rem;
+        gap: .15rem;
+        flex-wrap: wrap;
+    }
+}

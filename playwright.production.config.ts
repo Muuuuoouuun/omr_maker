@@ -53,6 +53,7 @@ export default defineConfig({
             SUPABASE_URL: "",
             SUPABASE_SERVICE_ROLE_KEY: "",
             OMR_SUPABASE_SERVICE_ROLE_KEY: "",
+            ANTHROPIC_API_KEY: "",
             GEMINI_API_KEY: "",
         },
     },

@@ -4,6 +4,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { downloadRemoteStudentHandwriting } from "@/lib/studentRemoteHandwritingClient";
+import { editInkNote, type PendingInkNote } from "@/lib/inkDiagnosis/drafts";
+import { updateInkComments } from "@/lib/inkDiagnosis/feedback";
+import type { LoadSitting } from "@/components/inkDiagnosis/DiagnosisPanel";
 import { buildPdfGradeMarks } from "@/lib/pdfGradeMarks";
 import type { Attempt, AttemptFeedback, Exam, FeedbackDownloadPolicy, PdfDrawings } from "@/types/omr";
 import { loadJsonRecord, storedDataUrlToFile } from "@/utils/blobStore";
@@ -31,7 +35,7 @@ import {
 import { toast } from "@/components/Toast";
 import type { AttemptGradingSource } from "@/lib/premiumAnalytics";
 import { hasTeacherSession, readTeacherSession } from "@/lib/teacherSession";
-import { buildDemoDashboardData, resolveDemoAttemptDetail } from "@/lib/demoData";
+import { resolveDemoAttemptDetail, shouldUseDemoData } from "@/lib/demoData";
 import ThemeToggle from "@/components/ThemeToggle";
 import {
     DEFAULT_FEEDBACK_DOWNLOAD_POLICY,
@@ -58,11 +62,11 @@ import {
 import StudentResultHeader from "@/components/teacher/student-results/StudentResultHeader";
 import StudentResultTabs from "@/components/teacher/student-results/StudentResultTabs";
 import AnalyticsPanel from "@/components/teacher/student-results/AnalyticsPanel";
-import SolutionTracking from "@/components/teacher/student-results/SolutionTracking";
-import HandwritingPanel from "@/components/teacher/student-results/HandwritingPanel";
 import type { StudentGrowthReportState } from "@/components/teacher/student-results/StudentGrowthReport";
 import styles from "@/components/teacher/student-results/StudentResultHub.module.css";
 
+const SolutionTracking = dynamic(() => import("@/components/teacher/student-results/SolutionTracking"));
+const HandwritingPanel = dynamic(() => import("@/components/teacher/student-results/HandwritingPanel"));
 const ReportPanel = dynamic(() => import("@/components/teacher/student-results/ReportPanel"));
 const AnswersPanel = dynamic(() => import("@/components/teacher/student-results/AnswersPanel"));
 
@@ -127,14 +131,31 @@ async function loadTeacherPdfFile(exam: Exam): Promise<File | null> {
 
 async function loadAttemptDrawings(attempt: Attempt): Promise<PdfDrawings | undefined> {
     if (hasDrawings(attempt.drawings)) return attempt.drawings;
-    const ref = attempt.handwriting?.strokesRef || attempt.drawingsRef;
+    const ref = attempt.drawingsRef ?? attempt.handwriting?.strokesRef;
     if (!ref) return undefined;
     if (ref.store !== "remote") return (await loadJsonRecord<PdfDrawings>(ref)) || undefined;
+    if (ref.kind !== "attempt_handwriting" || !attempt.organizationId || ref.organizationId !== attempt.organizationId
+        || ref.attemptId !== attempt.id || (ref.examId && ref.examId !== attempt.examId)
+        || (attempt.handwriting?.strokesRef && attempt.handwriting.strokesRef.key !== ref.key)) return undefined;
     const signed = await getTeacherRemoteAssetUrl(ref);
     if (signed.status !== "signed") return undefined;
-    const response = await fetch(signed.signedUrl, { cache: "no-store" });
-    if (!response.ok) throw new Error("handwriting_download_failed");
-    return response.json() as Promise<PdfDrawings>;
+    const result = await downloadRemoteStudentHandwriting(signed.signedUrl);
+    if (!result) throw new Error("handwriting_download_failed");
+    return result;
+}
+
+/** One successful archive per open attempt. Failed reads can be retried. */
+function shareCurrentInk() {
+    let current: ReturnType<LoadSitting> | undefined;
+    return (load: () => ReturnType<LoadSitting>) => {
+        if (!current) {
+            current = load().catch(() => null).then(result => {
+                if (!result?.drawings) current = undefined;
+                return result;
+            });
+        }
+        return current;
+    };
 }
 
 export default function TeacherAttemptPage() {
@@ -156,7 +177,10 @@ export default function TeacherAttemptPage() {
 
     const [attempt, setAttempt] = useState<Attempt | null>(null);
     const [activeOrganizationId, setActiveOrganizationId] = useState<string | null>(null);
+    const [demoAttemptId, setDemoAttemptId] = useState<string>();
+    const demoSnapshot = useRef<ReturnType<typeof resolveDemoAttemptDetail>>(null);
     const [peerAttempts, setPeerAttempts] = useState<Attempt[]>([]);
+    const peerScope = useRef<string | null>(null);
     const [exam, setExam] = useState<Exam | null>(null);
     const [drawings, setDrawings] = useState<PdfDrawings | undefined>(undefined);
     const [pdfFile, setPdfFile] = useState<File | null>(null);
@@ -169,7 +193,21 @@ export default function TeacherAttemptPage() {
     const [teacherMarkupDrawings, setTeacherMarkupDrawings] = useState<PdfDrawings>({});
     const [feedbackViewMode, setFeedbackViewMode] = useState<"student" | "markup" | "combined">("student");
     const [feedbackNotice, setFeedbackNotice] = useState("");
+    const [feedbackLoadFailed, setFeedbackLoadFailed] = useState(false);
     const [feedbackSaving, setFeedbackSaving] = useState(false);
+    const [pendingNotes, setPendingNotes] = useState<PendingInkNote[]>([]);
+    const [editedFeedback, setEditedFeedback] = useState(false);
+    const markupEdited = useRef(false);
+    const unsaved = editedFeedback || pendingNotes.length > 0;
+    useEffect(() => {
+        if (!unsaved) return;
+        const warn = (event: BeforeUnloadEvent) => {
+            event.preventDefault();
+            event.returnValue = true;
+        };
+        window.addEventListener("beforeunload", warn);
+        return () => window.removeEventListener("beforeunload", warn);
+    }, [unsaved]);
     const [printPdfBusy, setPrintPdfBusy] = useState(false);
     const [detailLoadStatus, setDetailLoadStatus] = useState<AttemptDetailLoadStatus>("loading");
     const [detailLoadRequest, setDetailLoadRequest] = useState(0);
@@ -195,7 +233,7 @@ export default function TeacherAttemptPage() {
     const studentGrowthReportsEnabled = hasPlanEntitlement(currentPlan, "studentGrowthReports");
     const [analyticsBuilders, setAnalyticsBuilders] = useState<AttemptAnalyticsBuilders | null>(null);
     useEffect(() => {
-        if (!attempt || !exam) return;
+        if (!attempt || (!exam && !trackingEnabled)) return;
         let current = true;
         void Promise.all([
             import("@/lib/premiumAnalytics"),
@@ -210,7 +248,7 @@ export default function TeacherAttemptPage() {
             });
         });
         return () => { current = false; };
-    }, [attempt, exam]);
+    }, [attempt, exam, trackingEnabled]);
 
     useEffect(() => {
         let cancelled = false;
@@ -218,6 +256,7 @@ export default function TeacherAttemptPage() {
             cumulativeLoadGenerationRef.current += 1;
             setDetailLoadStatus("loading");
             setAccessDenied(false);
+            setDemoAttemptId(undefined);
             setAttempt(null);
             setActiveOrganizationId(null);
             setExam(null);
@@ -227,6 +266,10 @@ export default function TeacherAttemptPage() {
             handwritingLoadingAttemptRef.current = null;
             handwritingReadyAttemptIdRef.current = null;
             setFeedback(null);
+            setFeedbackLoadFailed(false);
+            setPendingNotes([]);
+            setEditedFeedback(false);
+            markupEdited.current = false;
             setFeedbackSummary("");
             setFeedbackPolicy(DEFAULT_FEEDBACK_DOWNLOAD_POLICY);
             setTeacherMarkupDrawings({});
@@ -250,6 +293,7 @@ export default function TeacherAttemptPage() {
             setSavingSubQuestionKey(null);
 
             if (!hasTeacherAccess()) {
+                demoSnapshot.current = null;
                 setAccessDenied(true);
                 setDetailLoadStatus("ready");
                 return;
@@ -260,8 +304,12 @@ export default function TeacherAttemptPage() {
 
             let attemptResolved = false;
             try {
-                const demoDetail = resolveDemoAttemptDetail(readTeacherSession(), id);
+                const demoDetail = demoSnapshot.current?.attempt.id === id && shouldUseDemoData(readTeacherSession())
+                    ? demoSnapshot.current : resolveDemoAttemptDetail(readTeacherSession(), id);
+                demoSnapshot.current = demoDetail;
                 if (demoDetail) {
+                    peerScope.current = null;
+                    setDemoAttemptId(demoDetail.attempt.id);
                     setAttempt(demoDetail.attempt);
                     setPeerAttempts(demoDetail.peerAttempts);
                     setExam(demoDetail.exam);
@@ -301,6 +349,16 @@ export default function TeacherAttemptPage() {
                     return;
                 }
 
+                // A failed reload may keep a previously fetched series only for
+                // this teacher session, organization, exam and student.
+                const session = readTeacherSession();
+                const scope = session?.teacherId && attemptOrganizationId && (found.studentProfileId || found.studentId || found.guestId)
+                    ? JSON.stringify([session.teacherId, session.issuedAt, session.accountSessionGeneration, session.memberRole,
+                        attemptOrganizationId, found.examId, found.identityType, found.studentProfileId, found.studentId, found.guestId])
+                    : null;
+                const reusePeers = scope !== null && peerScope.current === scope;
+                peerScope.current = scope;
+                setPeerAttempts(previous => reusePeers ? previous : []);
                 setAttempt(found);
                 void loadTeacherAttempts(found.examId)
                     .then(result => {
@@ -308,12 +366,15 @@ export default function TeacherAttemptPage() {
                     })
                     .catch(() => undefined);
 
-                const existingFeedback = await loadTeacherAttemptFeedback(found.id);
-                if (!cancelled) {
+                try {
+                    const existingFeedback = await loadTeacherAttemptFeedback(found.id, found);
+                    if (cancelled) return;
                     const nextFeedback = existingFeedback || createAttemptFeedbackDraft(found);
                     setFeedback(nextFeedback);
                     setFeedbackSummary(nextFeedback.summary || "");
                     setFeedbackPolicy(nextFeedback.downloadPolicy);
+                } catch {
+                    if (!cancelled) setFeedbackLoadFailed(true);
                 }
                 if (cancelled) return;
 
@@ -330,6 +391,44 @@ export default function TeacherAttemptPage() {
 
         return () => { cancelled = true; };
     }, [detailLoadRequest, id]);
+
+    // Keep at most the current handwriting in memory while switching questions.
+    // Retake archives are loaded on demand and Comparison keeps only the relevant crops.
+    const readSitting = useMemo<LoadSitting>(() => {
+        const current = shareCurrentInk();
+        return async targetId => {
+            if (!attempt || !trackingEnabled || attempt.id !== activeAttemptIdRef.current) return null;
+            const selected = attempt;
+            const read = async () => {
+                let sitting = selected;
+                if (targetId !== selected.id) {
+                    const result = await loadTeacherAttemptRecord(targetId);
+                    if (result.status !== "loaded") return null;
+                    sitting = result.attempt;
+                    if (sitting.id !== targetId || sitting.organizationId !== selected.organizationId
+                        || !sitting.organizationId || sitting.examId !== selected.examId
+                        || !(selected.studentProfileId || selected.studentId)
+                        || (sitting.studentProfileId || sitting.studentId) !== (selected.studentProfileId || selected.studentId)
+                        || sitting.guestId !== selected.guestId || activeAttemptIdRef.current !== selected.id) return null;
+                }
+                const [ink, peerFeedback] = await Promise.all([
+                    sitting.handwritingArchived ? loadAttemptDrawings(sitting) : undefined,
+                    targetId !== selected.id ? loadTeacherAttemptFeedback(targetId, sitting).catch(() => null) : null,
+                ]);
+                if (activeAttemptIdRef.current !== selected.id) return null;
+                return { attempt: sitting, drawings: ink, feedback: peerFeedback ?? undefined };
+            };
+            if (targetId !== selected.id) return read();
+            if (drawings) return { attempt: selected, drawings };
+            return current(read);
+        };
+    }, [attempt, drawings, trackingEnabled]);
+
+    const loadSitting = useCallback<LoadSitting>(async targetId => {
+        const result = await readSitting(targetId);
+        return result && targetId === attempt?.id && targetId === feedback?.attemptId
+            ? { ...result, feedback } : result;
+    }, [attempt?.id, feedback, readSitting]);
 
     const loadHandwritingResources = useCallback(async () => {
         if (!attempt || handwritingStatus === "loading" || handwritingStatus === "ready") return;
@@ -354,7 +453,9 @@ export default function TeacherAttemptPage() {
             setPdfFile(file);
             setDrawings(restored);
             if (markupDrawings) setTeacherMarkupDrawings(markupDrawings);
-            const drawingsReady = restored !== undefined;
+            const missingMarkup = !!feedback?.markup?.strokeCount && !hasDrawings(markupDrawings ?? undefined);
+            if (missingMarkup) setFeedbackNotice("기존 첨삭을 불러오지 못했습니다. 첨삭은 그대로 두고 글만 저장할 수 있습니다.");
+            const drawingsReady = restored !== undefined && !missingMarkup;
             if (file && drawingsReady) {
                 handwritingReadyAttemptIdRef.current = targetAttemptId;
                 setHandwritingStatus("ready");
@@ -415,11 +516,12 @@ export default function TeacherAttemptPage() {
 
         void (async () => {
             try {
-                const demoNow = Date.now();
-                const demoDetail = resolveDemoAttemptDetail(readTeacherSession(), targetAttemptId, demoNow);
-                if (demoDetail) {
+                // Keep grades, timestamps and question evidence aligned with the sitting already on screen.
+                const demoDetail = demoSnapshot.current;
+                if (demoDetail?.attempt.id === targetAttemptId) {
                     if (!isCurrentCumulativeRequest()) return;
-                    const demoCohort = buildDemoDashboardData(demoNow);
+                    if (!shouldUseDemoData(readTeacherSession())) throw new Error("Demo session ended");
+                    const demoCohort = demoDetail.cohort;
                     setCumulativeAttempts(demoCohort.attempts);
                     setCumulativeExams(demoCohort.exams);
                     setCumulativeRoster({
@@ -509,6 +611,19 @@ export default function TeacherAttemptPage() {
             behavior,
         };
     }, [analyticsBuilders, attempt, exam]);
+
+    // A link to an earlier returned note can outlive the editable exam.
+    // Use only self-consistent, sealed submission rows when its read fails.
+    const trackingMisses = useMemo(() => {
+        if (!trackingEnabled || !attempt || !analyticsBuilders) return null;
+        if (analytics) return analytics.wrongResults;
+        if (exam || attempt.questionResultsSource) return null;
+        const submission = analyticsBuilders.premium.resolveAttemptGrading({
+            id: attempt.examId, title: attempt.examTitle, createdAt: attempt.startedAt, questions: [],
+        }, attempt);
+        if (submission.source !== "canonical_submission" || !submission.questionResults.length) return null;
+        return submission.questionResults.filter(item => item.status === "wrong" || item.status === "unanswered");
+    }, [analytics, analyticsBuilders, attempt, exam, trackingEnabled]);
 
     const attemptSeries = useMemo(() => {
         if (!attempt) return [];
@@ -665,20 +780,27 @@ export default function TeacherAttemptPage() {
     }, [analytics, analyticsBuilders, attempt, attemptSeries, cumulativeAttempts, cumulativeExams, exam]);
 
     const handleTeacherMarkupChange = (page: number, newPaths: string[]) => {
+        if (feedbackSaving || feedback?.status !== "draft" || !attempt || activeAttemptIdRef.current !== attempt.id
+            || handwritingReadyAttemptIdRef.current !== attempt.id) return;
+        markupEdited.current = true;
+        setEditedFeedback(true);
         setTeacherMarkupDrawings(prev => ({ ...prev, [page]: newPaths }));
     };
 
     const updateFeedbackPolicy = (patch: Partial<FeedbackDownloadPolicy>) => {
+        setEditedFeedback(true);
         setFeedbackPolicy(prev => ({ ...prev, ...patch }));
     };
 
     const saveFeedback = async (returnAfterSave = false) => {
         if (!attempt) return;
+        if (feedbackSaving || pendingNotes.length || feedbackLoadFailed || feedback?.status !== "draft"
+            || attempt.guestId || attempt.studentId?.startsWith("guest:")) return;
         const targetAttemptId = attempt.id;
         if (activeAttemptIdRef.current !== targetAttemptId) return;
         setFeedbackSaving(true);
         setFeedbackNotice("");
-        const base = feedback || createAttemptFeedbackDraft(attempt);
+        const base = feedback;
         const nextFeedback: AttemptFeedback = {
             ...base,
             summary: feedbackSummary.trim() || undefined,
@@ -688,7 +810,7 @@ export default function TeacherAttemptPage() {
                     && feedbackPolicy.allowAnnotatedPdfDownload,
             },
         };
-        const markupDrawingsForSave = feedbackMarkupEnabled && handwritingStatus === "ready"
+        const markupDrawingsForSave = markupEdited.current && feedbackMarkupEnabled && handwritingStatus === "ready"
             && handwritingReadyAttemptIdRef.current === targetAttemptId
             && activeAttemptIdRef.current === targetAttemptId
             ? teacherMarkupDrawings
@@ -701,20 +823,38 @@ export default function TeacherAttemptPage() {
                 return;
             }
 
-            let latest = await loadTeacherAttemptFeedback(targetAttemptId);
+            let latest = await loadTeacherAttemptFeedback(targetAttemptId, attempt);
             if (activeAttemptIdRef.current !== targetAttemptId) return;
-            if (returnAfterSave && latest) {
+            if (!latest || latest.attemptId !== targetAttemptId) {
+                setFeedbackNotice("저장한 초안을 다시 확인하지 못했습니다. 반환 전에 피드백을 새로 열어 확인해 주세요.");
+                return;
+            }
+            if (latest.status !== "draft" || latest.id !== base.id
+                || (saveResult.remoteSaved && latest.revision !== (base.revision ?? 0) + 1)) {
+                setFeedbackNotice("다른 곳에서 피드백을 수정했습니다. 최신 내용을 확인한 뒤 다시 시도해 주세요.");
+                return;
+            }
+            // Install the durable revision before attempting delivery. A failed
+            // return can then be retried without conflicting with our own save.
+            setFeedback(latest);
+            setFeedbackSummary(latest.summary || "");
+            setFeedbackPolicy(latest.downloadPolicy);
+            markupEdited.current = false;
+            setEditedFeedback(false);
+            if (returnAfterSave) {
                 const returnResult = await returnTeacherAttemptFeedback(latest);
                 if (activeAttemptIdRef.current !== targetAttemptId) return;
                 if (!returnResult.localSaved && !returnResult.remoteSaved) {
                     setFeedbackNotice(returnResult.remoteError || "초안은 저장됐지만 학생에게 반환하지 못했습니다.");
                     return;
                 }
-                latest = await loadTeacherAttemptFeedback(targetAttemptId);
+                latest = await loadTeacherAttemptFeedback(targetAttemptId, attempt);
                 if (activeAttemptIdRef.current !== targetAttemptId) return;
-            }
-
-            if (latest) {
+                if (!latest || latest.id !== base.id || latest.attemptId !== targetAttemptId || latest.status !== "returned"
+                    || (returnResult.remoteSaved && latest.revision !== (base.revision ?? 0) + 2)) {
+                    setFeedbackNotice("반환 처리 결과를 확인하지 못했습니다. 피드백을 새로 열어 확인해 주세요.");
+                    return;
+                }
                 setFeedback(latest);
                 setFeedbackSummary(latest.summary || "");
                 setFeedbackPolicy(latest.downloadPolicy);
@@ -983,7 +1123,13 @@ export default function TeacherAttemptPage() {
                             </span>
                         </div>
                     )}
-                    <StudentResultTabs attemptId={attempt.id} activeView={activeView} />
+                    <StudentResultTabs attemptId={attempt.id} activeView={activeView} requestedQuestionNumber={requestedQuestionNumber} />
+                    {feedbackLoadFailed && (activeView === "report" || activeView === "handwriting") &&
+                        <div className={styles.screenOnly} role="alert">
+                            기존 피드백을 불러오지 못했습니다. 로그인과 연결 상태를 확인한 뒤 다시 시도하세요.{" "}
+                            <button type="button" className="btn btn-secondary"
+                                onClick={() => setDetailLoadRequest(n => n + 1)}>피드백 다시 불러오기</button>
+                        </div>}
                     <section
                         id={`student-result-panel-${activeView}`}
                         role="tabpanel"
@@ -1039,11 +1185,14 @@ export default function TeacherAttemptPage() {
                                 onTeacherMarkupChange={handleTeacherMarkupChange}
                                 feedback={feedback}
                                 feedbackSummary={feedbackSummary}
-                                onFeedbackSummaryChange={setFeedbackSummary}
+                                onFeedbackSummaryChange={text => { setEditedFeedback(true); setFeedbackSummary(text); }}
                                 feedbackPolicy={feedbackPolicy}
                                 onFeedbackPolicyChange={updateFeedbackPolicy}
-                                feedbackNotice={feedbackNotice}
+                                feedbackNotice={pendingNotes.length
+                                    ? `리포트에서 ${pendingNotes[0].questionNumber}번 ${pendingNotes[0].stepId}단계 메모를 반영하거나 편집을 취소하세요.`
+                                    : feedbackNotice}
                                 feedbackSaving={feedbackSaving}
+                                saveBlocked={!!pendingNotes.length}
                                 onSaveFeedback={saveFeedback}
                                 onDownloadHandwriting={handleDownloadHandwriting}
                                 onDownloadPrintPdf={handleDownloadPrintPdf}
@@ -1052,15 +1201,48 @@ export default function TeacherAttemptPage() {
                             />
                         ) : activeView === "report" ? (
                             <>
-                                {trackingEnabled && analytics && <SolutionTracking
-                                    key={attempt.id}
+                                {trackingEnabled && !exam && analyticsBuilders && <div className={styles.screenOnly} role="status">
+                                    {trackingMisses ? "시험 정보를 불러오지 못해 제출 때 저장된 문항으로 풀이를 표시합니다."
+                                        : "시험 정보와 저장된 문항을 확인할 수 없어 풀이 추적을 표시하지 못했습니다."}{" "}
+                                    <button type="button" className="btn btn-secondary" disabled={unsaved || feedbackSaving}
+                                        onClick={() => setDetailLoadRequest(n => n + 1)}>시험 정보 다시 불러오기</button>
+                                </div>}
+                                {trackingMisses && <SolutionTracking
+                                    key={attempt.id + ":" + requestedQuestionNumber}
                                     attempt={attempt}
-                                    misses={analytics.wrongResults}
+                                    misses={trackingMisses}
+                                    peers={peerAttempts}
+                                    loadSitting={loadSitting}
+                                    loadArchive={loadAttemptDrawings}
+                                    controls={feedback && feedback.attemptId === attempt.id && feedback.status !== "archived"
+                                        && !attempt.guestId && !attempt.studentId?.startsWith("guest:") ? {
+                                        currentFeedback: feedback,
+                                        pending: pendingNotes,
+                                        edit: (location, text) => {
+                                            if (activeAttemptIdRef.current !== attempt.id || feedbackSaving || feedback.status !== "draft") return;
+                                            setPendingNotes(previous => editInkNote(previous, location, text));
+                                            setFeedbackNotice("");
+                                        },
+                                        comments: feedback.questionComments,
+                                        readOnly: feedback.status !== "draft",
+                                        busy: feedbackSaving,
+                                        notice: feedbackNotice,
+                                        save: saveFeedback,
+                                        update: (questionId, comment) => {
+                                            if (feedbackSaving || feedback.status !== "draft" || activeAttemptIdRef.current !== attempt.id) return;
+                                            setEditedFeedback(true);
+                                            setFeedback(previous => previous && previous.attemptId === attempt.id ? {
+                                                ...previous, questionComments: updateInkComments(previous.questionComments, questionId, comment),
+                                            } : previous);
+                                            setFeedbackNotice("피드백에 반영했습니다. 저장하거나 학생에게 반환해 주세요.");
+                                        },
+                                    } : undefined}
                                     history={trackingHistory}
                                     historyStatus={cumulativeStateMatchesAttempt ? cumulativeStatus : "idle"}
                                     requested={requestedQuestionNumber}
                                 />}
                                 <ReportPanel
+                                    sampleEnabled={trackingEnabled && demoAttemptId === attempt.id}
                                     attempt={attempt}
                                     exam={exam ?? undefined}
                                     analytics={analytics ? {
