@@ -3,7 +3,7 @@ import type { RosterGroup, RosterStudent } from "@/lib/rosterStorage";
 import { isMockupTeacherIdentity } from "@/lib/mockupAccount";
 import type { TeacherSessionIdentity } from "@/lib/teacherSession";
 import { buildQuestionResults } from "@/lib/premiumAnalytics";
-import { buildCanonicalQuestionResultEvidence } from "@/lib/canonicalQuestionResultManifest";
+import { sealGeneratedQuestionResults } from "@/lib/canonicalQuestionResultManifest";
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
@@ -321,7 +321,7 @@ export function buildDemoDashboardData(now = Date.now()): DemoDashboardData {
             return {
                 ...attempt,
                 questionResults,
-                ...buildCanonicalQuestionResultEvidence(attempt, questionResults),
+                ...sealGeneratedQuestionResults(attempt, questionResults),
             };
         });
     });

@@ -24,6 +24,12 @@ interface CanonicalEvidenceAttestation {
 }
 
 const canonicalEvidenceAttestations = new WeakMap<object, CanonicalEvidenceAttestation>();
+// Only local, deeply frozen fixtures opt in. A serialized or shallow-frozen
+// array cannot carry this entry. It is independent of server attestations.
+const immutableEvidence = new WeakMap<readonly QuestionResult[], {
+    fingerprint: string;
+    evidence: CanonicalQuestionResultEvidence;
+}>();
 
 export interface CanonicalQuestionResultManifest {
     questionResultsQuestionCount: number;
@@ -233,6 +239,8 @@ export function buildCanonicalQuestionResultEvidence(
     scope: CanonicalQuestionResultEvidenceScope,
     questionResults: readonly QuestionResult[],
 ): CanonicalQuestionResultEvidence {
+    const sealed = immutableEvidence.get(questionResults);
+    if (sealed && sealed.fingerprint === scopeFingerprint(scope)) return { ...sealed.evidence };
     const rows = stableRows(questionResults);
     const manifest = buildCanonicalQuestionResultManifest(rows);
     // Preserve the exact tuple for all existing multiple-choice evidence.
@@ -257,6 +265,21 @@ function deepFreezeCanonicalValue(value: unknown, seen = new Set<object>()): voi
         deepFreezeCanonicalValue(ownDataValue(value, key), seen);
     }
     Object.freeze(value);
+}
+
+/** For app-generated, display-only records. Never accepts a supplied digest. */
+export function sealGeneratedQuestionResults(
+    scope: CanonicalQuestionResultEvidenceScope,
+    rows: QuestionResult[],
+): CanonicalQuestionResultEvidence {
+    deepFreezeCanonicalValue(rows);
+    const evidence = buildCanonicalQuestionResultEvidence(scope, rows);
+    immutableEvidence.set(rows, { fingerprint: scopeFingerprint(scope), evidence: { ...evidence } });
+    return evidence;
+}
+
+export function snapshotQuestionResultRows(rows: QuestionResult[]): QuestionResult[] {
+    return immutableEvidence.has(rows) ? rows : rows.slice();
 }
 
 /**

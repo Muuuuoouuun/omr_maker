@@ -4,6 +4,9 @@ import {
     buildCanonicalExamDefinitionManifest,
     buildCanonicalQuestionResultEvidence,
     buildCanonicalQuestionResultManifest,
+    hasCanonicalQuestionResultEvidenceAttestation,
+    sealGeneratedQuestionResults,
+    snapshotQuestionResultRows,
 } from "@/lib/canonicalQuestionResultManifest";
 import { sha256HexUtf8 } from "@/lib/sha256";
 
@@ -30,6 +33,33 @@ function row(overrides: Partial<QuestionResult>): QuestionResult {
 }
 
 describe("canonical question-result manifest", () => {
+    it("reuses only locally sealed rows under the same evidence scope and never attests them", () => {
+        const scope = {
+            id: "attempt-1", examId: "exam-1", studentName: "학생",
+            startedAt: "2026-08-09T23:50:00.000Z", finishedAt: "2026-08-10T00:00:00.000Z",
+            score: 5, totalScore: 5, status: "completed" as const,
+        };
+        const rows = [row({ mistakeTypes: ["부호"] })];
+        const expected = buildCanonicalQuestionResultEvidence(scope, rows);
+        const issued = sealGeneratedQuestionResults(scope, rows);
+        expect(issued).toEqual(expected);
+        expect(snapshotQuestionResultRows(rows)).toBe(rows);
+        expect(Object.isFrozen(rows[0].mistakeTypes)).toBe(true);
+        expect(() => { rows[0].concept = "변경"; }).toThrow();
+        expect(hasCanonicalQuestionResultEvidenceAttestation(scope, rows)).toBe(false);
+        issued.questionResultsFullEvidenceHash = "changed";
+        expect(buildCanonicalQuestionResultEvidence(scope, rows)).toEqual(expected);
+        const moved = { ...scope, startedAt: "2026-08-09T23:54:00.000Z" };
+        expect(buildCanonicalQuestionResultEvidence(moved, rows)).not.toEqual(expected);
+        expect(buildCanonicalQuestionResultEvidence(moved, rows))
+            .toEqual(buildCanonicalQuestionResultEvidence(moved, structuredClone(rows)));
+        const received = structuredClone(rows);
+        Object.freeze(received);
+        expect(snapshotQuestionResultRows(received)).not.toBe(received);
+        received[0].mistakeTypes?.push("추가");
+        expect(buildCanonicalQuestionResultEvidence(scope, received)).not.toEqual(expected);
+    });
+
     it("matches missing weights to sealed equal shares but never rounds an explicit edit into agreement", () => {
         const exam = { questions: [
             { id: 1, number: 1, answer: 2, score: 5 },
