@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Attempt, Exam, QuestionResult, QuestionTiming } from "@/types/omr";
+import type { Attempt, Exam, Question, QuestionResult, QuestionTiming } from "@/types/omr";
 import { buildCanonicalQuestionResultEvidence } from "./canonicalQuestionResultManifest";
-import { csatPageMatches, isCsatNumeric, parseCsatKey } from "./csatImport";
+import { attachCsatEnglishDirections, csatPageMatches, isCsatNumeric, parseCsatKey, trimCsatPassageMargins } from "./csatImport";
 import { parseFastAnswerInput } from "./fastAnswerInput";
 import { detectQuestionLocationsFromText } from "./pdfQuestionDetection";
 import { recordSolutionEvent, validSolutionEvents } from "./solutionEvents";
@@ -21,7 +21,98 @@ function answerTable() {
     return tokens;
 }
 
+describe("CSAT running margins on a newly separated paper", () => {
+    const korean = { subject: "국어", option: 1, form: "홀수" } as const;
+    const body = { page: 4, x: .045, y: .132, width: .44, height: .823 };
+    const strip = { page: 4, x: .515, y: .055, width: .44, height: .06 };
+    const item = (str: string, x: number, y: number, width = .05, height = .01) => ({ str, x, y, width, height });
+    function page(n: number, form = "홀수", section = "") {
+        const items = [
+            item(String(n), .104, .113, .024, .028), item(form + "형", .83, .109, .058, .017),
+            item("문항 본문", .518, .142), item("마지막 줄", .12, .893),
+            item(String(n), .475, .918), item("20", .507, .924, .018),
+            item("이 문제지에 관한 저작권은 한국교육과정평가원에 있습니다.", .589, .935),
+        ];
+        if (section) items.push(item("(" + section + ")", .47, .113, .195, .024));
+        return { page: n, items };
+    }
+    const rows: Question[] = [10, 11].map(number => ({
+        id: number, number, passagePdfRegions: [body, strip], pdfRegion: { ...strip, y: .127, height: .25 },
+    }));
+
+    it.each(["홀수", "짝수"] as const)("removes only the repeating %s form strip and the printed page footer", form => {
+        const pages = [page(2, form), page(4, form)];
+        const before = structuredClone({ rows, pages });
+        const changed = trimCsatPassageMargins(rows, pages, { ...korean, form });
+        for (const q of changed) {
+            expect(q.passagePdfRegions).toEqual([{ ...body, height: .772 }]);
+            expect(q.pdfRegion).toEqual(rows[0].pdfRegion);
+        }
+        expect({ rows, pages }).toEqual(before);
+        expect(trimCsatPassageMargins(changed, pages, { ...korean, form })).toEqual(changed);
+    });
+
+    it("matches section names on both headers and retains the first band even in the margin", () => {
+        const p = page(4, "홀수", "언어와 매체");
+        const peer = page(2, "홀수", "언어와 매체");
+        expect(trimCsatPassageMargins(rows, [peer, p], korean)[0].passagePdfRegions).toHaveLength(1);
+        expect(trimCsatPassageMargins(rows, [page(2), p], korean)[0].passagePdfRegions?.[1]).toEqual(strip);
+        const only = [{ ...rows[0], passagePdfRegions: [strip] }];
+        expect(trimCsatPassageMargins(only, [peer, p], korean)).toEqual(only);
+    });
+
+    it("never removes a possible image-only continuation, a small overlap with the body, or an English direction", () => {
+        const pages = [page(2), page(4)];
+        for (const extra of [
+            { ...strip, height: .304 }, { ...strip, height: .065 },
+            { ...strip, width: .453, y: .109, height: .021 }, { ...strip, x: .045 },
+        ]) {
+            const candidates = [{ ...rows[0], passagePdfRegions: [body, extra] }];
+            expect(trimCsatPassageMargins(candidates, pages, korean)[0].passagePdfRegions?.[1]).toEqual(extra);
+        }
+    });
+
+    it("leaves uncertain layouts, missing template evidence or extra header and footer content intact", () => {
+        const withExtra = (extra: ReturnType<typeof item>) => ({ page: 4, items: [...page(4).items, extra] });
+        for (const pages of [
+            [page(4)], [page(2, "짝수"), page(4)], [page(2), page(4, "홀수", "다른 글")],
+            [page(2), { page: 4, items: page(4).items.slice(0, -1) }],
+            [page(2), withExtra(item("보기", .66, .09))],
+            [page(2), withExtra(item("위로 걸친 글자", .522, .131, .12, .025))],
+            [page(2), withExtra(item("아래쪽 문장", .15, .91))],
+        ]) expect(trimCsatPassageMargins(rows, pages, korean)).toEqual(rows);
+    });
+});
+
 describe("CSAT PDF authoring and numeric answers", () => {
+    it.each([0.0051, 0.0195])("preserves separate one- and two-line English directions (%s) for all members", gap => {
+        const heading = { page: 2, x: 0.104, y: 0.643, startQuestion: 16, endQuestion: 17,
+            text: "[16~17] 다음 물음에 답하시오.", source: "지문 01" };
+        const firstY = heading.y + gap;
+        const rows: Question[] = [
+            { id: 15, number: 15, pdfRegion: { page: 2, x: 0.086, width: 0.402, y: 0.44, height: 0.189 } },
+            { id: 16, number: 16, pdfLocation: { page: 2, x: 0.104, y: firstY },
+                pdfRegion: { page: 2, x: 0.086, width: 0.402, y: firstY - 0.004, height: 0.10 } },
+            { id: 17, number: 17, pdfRegion: { page: 3, x: 0.086, width: 0.402, y: 0.15, height: 0.12 } },
+        ];
+        const page = { page: 2, items: [{ str: heading.text, x: 0.104, y: heading.y }] };
+        const [a, b, c] = attachCsatEnglishDirections(rows, [heading], [page]);
+        const passage = b.passagePdfRegions![0];
+        expect(a.pdfRegion!.y + a.pdfRegion!.height).toBeLessThan(passage.y);
+        expect(passage.height).toBeGreaterThan(0.02);
+        expect(passage.y).toBeLessThan(heading.y - 0.01);
+        expect(passage.y + passage.height).toBeLessThan(b.pdfRegion!.y);
+        expect(c.passagePdfRegions).toEqual([passage]);
+        expect(c.pdfRegion).toEqual(rows[2].pdfRegion);
+        expect(rows[1].passagePdfRegions).toBeUndefined();
+        const preserved = { ...rows[1], passagePdfRegions: [passage] };
+        expect(attachCsatEnglishDirections([preserved], [heading], [page])).toEqual([preserved]);
+        if (gap < 0.01) {
+            const tight = { ...page, items: [...page.items, { str: "⑤", x: 0.12, y: 0.627 }] };
+            expect(attachCsatEnglishDirections(rows, [heading], [tight])).toEqual(rows);
+        }
+    });
+
     it("matches the selected form, common pages and elective only", () => {
         const matches = (str: string) => csatPageMatches([{ str, x: .1, y: .09 }], selection);
         expect(matches("짝수형")).toBe(true);
