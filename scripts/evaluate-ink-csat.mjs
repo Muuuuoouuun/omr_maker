@@ -8,10 +8,11 @@ import { parseArgs } from "node:util";
 import { csatPairs, drawCsatPair } from "./ink-diagnosis-fixtures/csat-pairs.mjs";
 
 const usage = [
-    "node scripts/evaluate-ink-csat.mjs --dir <2027 PDF 폴더> [--prior-dir output/pdf] [--mode compare|original|retake|all] [--live]",
+    "node scripts/evaluate-ink-csat.mjs --dir <2027 PDF 폴더> [--prior-dir output/pdf] [--mode compare|original|retake|all] [--live|--benchmark]",
     "2027학년도 수능 원본 6개가 필요합니다. math.pdf, math-key.pdf, kor.pdf, kor-key.pdf, eng.pdf, eng-key.pdf",
     "이전 국어 시험은 2025학년도-수능-국어-언어와매체-홀수형.pdf 또는 2026년도의 같은 이름을 사용합니다.",
     "기본값은 compare입니다. 오프라인에서는 문항과 합성 필기만 검증합니다.",
+    "--benchmark는 두 풀이를 준비하는 시간만 측정합니다. compare 모드에서만 사용할 수 있으며 외부 AI를 호출하지 않습니다.",
     "--live와 ANTHROPIC_API_KEY를 함께 쓰면 문항·지문 이미지, 합성 필기와 채점값을 Anthropic으로 보냅니다.",
     "모드별로 각 문항에 1회씩 과금될 수 있습니다. all은 3개 모드를 실행합니다.",
 ].join("\n");
@@ -114,7 +115,7 @@ async function preparePair(app, { exam, bytes }, item) {
     };
     const inputs = { original: { ...print, ...previous }, retake: { ...print, ...current }, compare: { ...print, ...current, previous } };
     assert.ok(Object.values(inputs).every(app.validateInkVisionInput));
-    return { item, inputs, matchPrint: crop.matchPrint };
+    return { item, inputs, matchPrint: crop.matchPrint, region, passages };
 }
 
 async function evaluate(app, pairs, mode) {
@@ -157,9 +158,10 @@ async function evaluate(app, pairs, mode) {
 async function main() {
     const { values } = parseArgs({ options: {
         dir: { type: "string" }, "prior-dir": { type: "string" }, mode: { type: "string", default: "compare" },
-        live: { type: "boolean" }, help: { type: "boolean", short: "h" },
+        live: { type: "boolean" }, benchmark: { type: "boolean" }, help: { type: "boolean", short: "h" },
     } });
     if (values.help) return console.log(usage);
+    if (values.benchmark && (values.live || values.mode !== "compare")) throw Error(usage);
     const modes = values.mode === "all" ? ["original", "retake", "compare"] : [values.mode];
     if (!values.dir || !modes.every(m => ["original", "retake", "compare"].includes(m))) throw Error(usage);
     if (values.live && !process.env.ANTHROPIC_API_KEY?.trim()) throw Error("--live 실행에는 ANTHROPIC_API_KEY가 필요합니다.");
@@ -184,7 +186,7 @@ async function main() {
         resolve: { alias: { "@": resolve("src"), "next/dist/compiled/server-only": resolve("node_modules/next/dist/compiled/server-only/empty.js") } },
     });
     try {
-        const app = {}, pairs = [];
+        const app = {}, pairs = [], samples = [];
         for (const file of ["csatImport", "questionResultBuilder", "inkDiagnosis/geometry", "inkDiagnosis/source.server",
             "inkDiagnosis/render.server", "inkDiagnosis/vision.server"]) {
             Object.assign(app, await vite.ssrLoadModule("/src/lib/" + file + ".ts"));
@@ -192,7 +194,17 @@ async function main() {
         for (const paper of papers) {
             const data = await compile(app, paper);
             for (const item of csatPairs.filter(c => c.year === paper.year && c.subject === paper.subject)) {
-                pairs.push(await preparePair(app, data, item));
+                const pair = await preparePair(app, data, item);
+                pairs.push(pair);
+                if (values.benchmark) {
+                    const drawings = {
+                        current: drawCsatPair(item, pair.region, true).drawings,
+                        previous: drawCsatPair(item, pair.region, false).drawings,
+                    };
+                    samples.push({
+                        bytes: data.bytes, region: pair.region, passages: pair.passages, drawings, reference: pair.inputs.compare,
+                    });
+                }
             }
         }
         assert.equal(pairs.length, 9 + (papers.length - 3) * 2);
@@ -201,6 +213,11 @@ async function main() {
             original: compare.previous.stepIds.length, retake: compare.stepIds.length,
         }));
         console.log(JSON.stringify({ live: !!values.live, modes, pairs: pairs.length, summary }));
+        if (values.benchmark) {
+            const { benchmarkPreparation } = await import("./ink-diagnosis-fixtures/benchmark-preparation.mjs");
+            Object.assign(app, await vite.ssrLoadModule("/src/lib/inkDiagnosis/paperCache.server.ts"));
+            console.log(JSON.stringify(await benchmarkPreparation(app, samples)));
+        }
         if (values.live) for (const mode of modes) console.log(JSON.stringify(await evaluate(app, pairs, mode)));
     } finally {
         await vite.close();
