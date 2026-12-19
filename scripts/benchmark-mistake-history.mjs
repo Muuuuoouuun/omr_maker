@@ -2,24 +2,38 @@
 // Local CPU only: no network, storage, student data, API or rendering time.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
-import ts from "typescript";
+import { fileURLToPath } from "node:url";
+import { build } from "vite";
 
 const root = new URL("../", import.meta.url);
 const file = "src/lib/mistakeHistory.ts";
 const baseline = "97097255e250a34c742c775a717e3cbd60c5a856";
 
-// Use the actual shipped file so the comparison cannot drift with a rewritten baseline.
-async function compile(source) {
-    const { outputText } = ts.transpileModule(source, {
-        compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+// Bundle each version identically, including the current subject resolver.
+// The shipped baseline has no runtime imports. Read it directly from Git.
+async function compile(shipped = false) {
+    const entry = fileURLToPath(new URL(file, root));
+    const result = await build({
+        root: fileURLToPath(root), configFile: false, envDir: false, logLevel: "error",
+        plugins: shipped ? [{
+            name: "shipped-mistake-history",
+            load(id) {
+                if (id.replaceAll("\\", "/") === entry.replaceAll("\\", "/")) {
+                    return execFileSync("git", ["show", baseline + ":" + file], { cwd: root, encoding: "utf8" });
+                }
+            },
+        }] : [],
+        build: { target: "es2022", write: false, minify: false, lib: { entry, formats: ["es"] } },
     });
-    return import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
+    const { output } = Array.isArray(result) ? result[0] : result;
+    assert.equal(output.length, 1);
+    return import("data:text/javascript;base64," + Buffer.from(output[0].code).toString("base64"));
 }
 
-const previous = await compile(execFileSync("git", ["show", baseline + ":" + file], { cwd: root, encoding: "utf8" }));
-const current = await compile(readFileSync(new URL(file, root), "utf8"));
+const previous = await compile(true);
+const current = await compile();
+assert.equal(previous.buildRelatedMistakeIndex, undefined);
 
 function fixtures(size) {
     let seed = 20261219;

@@ -7,6 +7,7 @@ import { inkComment, linkInkComment } from "@/lib/inkDiagnosis/feedback";
 import { extractInkEvidence } from "@/lib/inkDiagnosis/geometry";
 import { subjectGuide } from "@/lib/inkDiagnosis/coaching";
 import { buildQuestionResults } from "@/lib/questionResultBuilder";
+import { formatKoreanDateTime } from "@/lib/pure";
 import CompareInk, { type CompareInkProps } from "./CompareInk";
 
 afterEach(() => {
@@ -238,6 +239,57 @@ it("does not move a saved anchor to a rewritten stroke or an identical stroke in
     expect(await screen.findAllByRole("img")).toHaveLength(2);
     expect(screen.queryByText(/이전 필기에 남긴 표시|선생님 표시/)).toBeNull();
     expect(screen.queryByRole("button", { name: /확인 지점/ })).toBeNull();
+});
+
+it("keeps the report's retake numbers across questions with different retry scopes", async () => {
+    const paper: Exam = {
+        ...exam, questions: [exam.questions[0], {
+            ...exam.questions[0], id: 8, number: 20, pdfRegion: { page: 2, x: .55, y: .3, width: .36, height: .3 },
+        }],
+    };
+    const both = { totalScore: 8, answers: { 7: 63, 8: 45 } };
+    const first = sitting(1, 63, undefined, both, paper);
+    const only19 = sitting(2, 63, first.id, {}, paper);
+    const only20 = sitting(3, 63, first.id, {
+        answers: { 8: 63 }, retake: { ...only19.retake!, questionIds: [8] },
+    }, paper);
+    const current = sitting(4, 63, first.id, { ...both, retake: { ...only19.retake!, questionIds: [7, 8] } }, paper);
+    const otherStudent = sitting(2, 63, first.id, { id: "other", studentId: "other", studentProfileId: "other" }, paper);
+    const unrelated = sitting(5, 63, "unrelated", {}, paper);
+    const records = [unrelated, current, otherStudent, only20, first, only19];
+    const setup = props(records, current);
+    const view = render(<CompareInk {...setup} />);
+    const options = () => screen.getAllByRole("option").map(option => option.textContent?.split(" · ")[0]);
+    expect(options()).toEqual(["1회차", "3회차"]);
+    open();
+    expect(await screen.findByRole("region", { name: "재시험 3회차" })).toBeTruthy();
+
+    view.rerender(<CompareInk {...setup} row={current.questionResults[1]} />);
+    expect(options()).toEqual(["2회차", "3회차"]);
+    expect(screen.queryByRole("region", { name: "재시험 3회차" })).toBeNull();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: only20.id } });
+    expect(screen.getByRole("status").textContent).toContain("현재 보고서는 재시험 3회차입니다. 비교에는 2회차를 사용합니다.");
+    open();
+    expect(await screen.findByRole("region", { name: "재시험 2회차" })).toBeTruthy();
+    expect(vi.mocked(setup.loadSitting).mock.calls.flat()).toEqual([first.id, current.id, first.id, only20.id]);
+
+    const earlier = props([first, only19, only20], only20);
+    view.rerender(<CompareInk {...earlier} />);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    open();
+    expect(await screen.findByRole("region", { name: "재시험 2회차" })).toBeTruthy();
+});
+
+it("identifies a verified retake by date if its report ordinal is ambiguous", async () => {
+    const date = formatKoreanDateTime(correct.finishedAt);
+    render(<CompareInk {...props([original, correct, { ...correct }, repeated], repeated)} />);
+    const first = screen.getAllByRole("option")[0];
+    expect(first.textContent).toContain(date);
+    expect(first.textContent).not.toContain("회차");
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: correct.id } });
+    expect(screen.getByRole("status").textContent).toContain(`${date} 응시`);
+    open();
+    expect(await screen.findByRole("region", { name: `재시험 ${date} 응시` })).toBeTruthy();
 });
 
 it("starts at the selected descendant and retrieves only its original and the selected sitting", async () => {

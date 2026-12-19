@@ -46,6 +46,14 @@ function request(candidate = sitting(1), attempt = sitting(5, {}, [today])): Rel
 }
 
 describe("on-demand related handwriting from a different exam", () => {
+    it("rechecks subject clues before opening an untagged prior crop with a generic unit", () => {
+        const current = sitting(5, { examTitle: "국어 단원평가" }, [{ ...today, tags: { subject: "국어", unit: "1단원" } }]);
+        const previous = (examTitle: string) => sitting(1, { examTitle }, [{ ...question, tags: { unit: "1단원" } }]);
+        expect(verifyRelatedWork(request(previous("영어 단원평가"), current))).toBeNull();
+        expect(verifyRelatedWork(request(previous("국어 단원평가"), current))?.questionId).toBe(7);
+        expect(verifyRelatedWork(request(previous("기말평가"), current))?.questionId).toBe(7);
+    });
+
     it("accepts a transported canonical teacher list row and returns only the independently reloaded row", () => {
         const prior = sitting(1);
         const record = attemptToSupabaseRow(prior);

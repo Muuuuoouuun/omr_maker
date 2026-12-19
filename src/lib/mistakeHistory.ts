@@ -1,4 +1,5 @@
 import type { Attempt, QuestionResult, QuestionTiming } from "@/types/omr";
+import { resolveInkSubject } from "./inkDiagnosis/resolveSubject";
 
 export function isMiss(row: QuestionResult) {
     return row.status === "wrong" || row.status === "unanswered";
@@ -115,7 +116,7 @@ const observations = [
 ] as const;
 
 type IndexedMiss = Entry & {
-    subject: string;
+    subject: Subject;
     concept: string;
     unit: string;
     skill: string;
@@ -128,11 +129,29 @@ function counters() {
     return { known: 0, repeated: 0 };
 }
 
+type Subject = { tag: string; course: string };
+
+function compatible(a: Subject, b: Subject) {
+    if (a.tag && b.tag) return a.tag === b.tag;
+    return !a.course || !b.course || a.course === b.course;
+}
+
+type Counts = ReturnType<typeof counters>;
+
+function bucket(index: Map<string, Counts>, key: string) {
+    let value = index.get(key);
+    if (!value) {
+        value = counters();
+        index.set(key, value);
+    }
+    return value;
+}
+
 /**
  * Build once for a single selected attempt + immutable history snapshot.
  * The caller owns the lifetime (e.g. useMemo). No cross-user cache or storage.
  * A lookup touches matching postings only; timing observations cannot create
- * a content match. Unlabelled subjects are included, as in the legacy report.
+ * a content match. Ambiguous subjects retain the legacy report's behavior.
  */
 export function buildRelatedMistakeIndex(attempt: Attempt, history: readonly Attempt[]) {
     const before = Date.parse(attempt.finishedAt);
@@ -153,9 +172,25 @@ export function buildRelatedMistakeIndex(attempt: Attempt, history: readonly Att
         normalized.set(text, key);
         return key;
     }
+    // Preserve an explicit course (e.g. 수학 I vs 수학 II) when both sides
+    // have tags. Use the subject family only for a missing tag.
+    const tagged = new Map<string, Subject>();
+    const inferred = new Map<string, Subject>();
+    function subjectOf(row: QuestionResult, title: string): Subject {
+        const tag = term(row.subject);
+        const index = tag ? tagged : inferred;
+        const key = tag || JSON.stringify([row.label, row.unit, row.examTitle || title]);
+        const cached = index.get(key);
+        if (cached) return cached;
+        const resolved = resolveInkSubject(row, title);
+        const subject = { tag, course: resolved === "other" ? tag : resolved };
+        index.set(key, subject);
+        return subject;
+    }
     const finished = new Map<string, number>();
     const patterns = observations.map(rule => ({
-        rule, total: counters(), bySubject: new Map<string, ReturnType<typeof counters>>(),
+        rule, total: counters(), byTag: new Map<string, Counts>(), byCourse: new Map<string, Counts>(),
+        inferredOnly: new Map<string, Counts>(),
     }));
     let inspected = 0;
 
@@ -190,7 +225,7 @@ export function buildRelatedMistakeIndex(attempt: Attempt, history: readonly Att
                 }
             }
             const miss: IndexedMiss = {
-                attempt: past, row, subject: term(row.subject), concept: term(row.concept),
+                attempt: past, row, subject: subjectOf(row, past.examTitle), concept: term(row.concept),
                 unit: term(row.unit), skill: term(row.skill), types,
             };
             if (past.examId === attempt.examId) add(byQuestion, row.questionId, miss);
@@ -200,20 +235,14 @@ export function buildRelatedMistakeIndex(attempt: Attempt, history: readonly Att
             for (const type of miss.types) add(byMistakeType, type, miss);
 
             const timing = timings.get(row.questionId);
-            for (const { rule, total, bySubject } of patterns) {
+            for (const { rule, total, byCourse, byTag, inferredOnly } of patterns) {
                 const value = (timing?.questionNumber === row.questionNumber ? timing[rule.field] : undefined)
                     ?? row[rule.field];
                 if (value === undefined || !Number.isSafeInteger(value) || value < 0) continue;
-                let subject = bySubject.get(miss.subject);
-                if (!subject) {
-                    subject = counters();
-                    bySubject.set(miss.subject, subject);
-                }
-                total.known++;
-                subject.known++;
-                if (value >= rule.min) {
-                    total.repeated++;
-                    subject.repeated++;
+                const { tag, course } = miss.subject;
+                for (const count of [total, bucket(byCourse, course), tag ? bucket(byTag, tag) : bucket(inferredOnly, course)]) {
+                    count.known++;
+                    if (value >= rule.min) count.repeated++;
                 }
             }
         }
@@ -227,15 +256,17 @@ export function buildRelatedMistakeIndex(attempt: Attempt, history: readonly Att
                 || !attempt.retake.questionIds.includes(row.questionId)))) {
             return { inspected: 0, matches, repeated, patterns: [] };
         }
-        const subject = normalizeMistakeTag(row.subject);
+        const subject = subjectOf(row, attempt.examTitle);
         const current = reviewSignals(attempt, row);
-        const observed = patterns.flatMap(({ rule, total, bySubject }) => {
+        const observed = patterns.flatMap(({ rule, total, byCourse, byTag, inferredOnly }) => {
             const count = rule.field === "revisitCount" ? current.visits : current.touches;
             if (count === undefined || !Number.isSafeInteger(count) || count < rule.min) return [];
-            const same = bySubject.get(subject);
-            const unknown = bySubject.get("");
-            const known = subject ? (same?.known ?? 0) + (unknown?.known ?? 0) : total.known;
-            const repeated = subject ? (same?.repeated ?? 0) + (unknown?.repeated ?? 0) : total.repeated;
+            const { tag, course } = subject;
+            const same = tag ? byTag.get(tag) : byCourse.get(course);
+            const inferred = tag ? inferredOnly.get(course) : undefined;
+            const unknown = byCourse.get("");
+            const known = course ? (same?.known ?? 0) + (inferred?.known ?? 0) + (unknown?.known ?? 0) : total.known;
+            const repeated = course ? (same?.repeated ?? 0) + (inferred?.repeated ?? 0) + (unknown?.repeated ?? 0) : total.repeated;
             return known ? [{ ...rule, active: true, known, repeated }] : [];
         });
 
@@ -248,7 +279,7 @@ export function buildRelatedMistakeIndex(attempt: Attempt, history: readonly Att
         function include(bucket?: IndexedMiss[]) {
             if (!bucket) return;
             for (const miss of bucket) {
-                if (!subject || !miss.subject || subject === miss.subject) candidates.add(miss);
+                if (compatible(subject, miss.subject)) candidates.add(miss);
             }
         }
         include(byQuestion.get(row.questionId));

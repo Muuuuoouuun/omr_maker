@@ -89,6 +89,51 @@ describe("mistake history", () => {
 });
 
 describe("indexed mistake links", () => {
+    it("uses missing-subject clues on either side for both content and measured behavior", () => {
+        const history = ["영어 중간고사", "2027학년도 대학수학능력시험 국어 영역", "모의평가"].map((examTitle, i) => {
+            const previous = makeAttempt(i + 1, { examId: "exam-" + i, examTitle });
+            Object.assign(previous.questionResults![0], {
+                subject: i === 1 ? " " : undefined, unit: "1단원", concept: "문장 성분",
+                skill: "분류", mistakeTypes: ["읽기"], revisitCount: i === 0 ? 2 : 0, answerChangeCount: 2,
+            });
+            return previous;
+        });
+        const now = makeAttempt(10, { examTitle: "국어 단원평가" });
+        const index = buildRelatedMistakeIndex(now, history);
+        const target = { ...now.questionResults![0], unit: "1단원", concept: "문장 성분", skill: "분류",
+            mistakeTypes: ["읽기"], revisitCount: 2, answerChangeCount: 2 };
+        for (const subject of ["국어", undefined]) {
+            const result = index.query({ ...target, subject });
+            expect(result.inspected).toBe(3);
+            expect(result.matches.map(item => item.attempt.id)).toEqual(["a3", "a2"]);
+            expect(result.patterns).toMatchObject([
+                { field: "revisitCount", known: 2, repeated: 0 },
+                { field: "answerChangeCount", known: 2, repeated: 2 },
+            ]);
+        }
+        // Explicit labels override a paper title. Ambiguous subjects retain legacy matches.
+        expect(index.query({ ...target, subject: "영어" }).matches.map(m => m.attempt.id)).toEqual(["a3", "a1"]);
+        expect(index.query({ ...target, subject: undefined, examTitle: "영어 · 국어" }).matches).toHaveLength(3);
+    });
+
+    it("keeps explicit course boundaries even when both titles imply the same subject", () => {
+        const prior = makeAttempt(2, { examId: "past", examTitle: "수학 기말고사" });
+        const now = makeAttempt(3, { examTitle: "수학 단원평가" });
+        const row = { ...now.questionResults![0], subject: "수학 I" };
+        prior.questionResults![0].subject = "수학 II";
+        expect(relatedMistakes(now, row, [prior]).matches).toHaveLength(0);
+        const tracked = { ...row, revisitCount: 1 };
+        prior.questionResults![0].revisitCount = 1;
+        expect(relatedMistakes(now, tracked, [prior]).patterns).toEqual([]);
+        prior.questionResults![0].subject = undefined;
+        expect(relatedMistakes(now, tracked, [prior])).toMatchObject({
+            matches: [{ attempt: { id: "a2" } }], patterns: [{ known: 1, repeated: 1 }],
+        });
+        prior.questionResults![0].subject = "수학 I";
+        prior.questionResults![0].examTitle = "영어 단원평가";
+        expect(relatedMistakes(now, row, [prior]).matches).toHaveLength(1);
+    });
+
     it("keeps the index bound to the selected student, organization, row, and time", () => {
         const now = makeAttempt(15, { studentProfileId: "profile" });
         const previous = (day: number, extra: Partial<Attempt> = {}) => makeAttempt(day, { studentProfileId: "profile", ...extra });

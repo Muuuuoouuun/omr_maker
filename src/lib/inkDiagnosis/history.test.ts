@@ -24,6 +24,13 @@ function coach(attempt: Attempt, history: Attempt[], extra: Partial<QuestionResu
 }
 
 describe("practice prompts from previous misses", () => {
+    it("does not count prior tests from another identifiable subject toward a coaching claim", () => {
+        const now = sitting(10, "국어", "문장 성분");
+        const earlier = [sitting(1, "영어 중간고사", "문장 성분"), sitting(2, "영어 기말고사", "문장 성분")];
+        for (const prior of earlier) Object.assign(prior.questionResults![0], { subject: undefined, unit: undefined });
+        expect(coach(now, earlier, { subject: "국어", unit: undefined })).toBeNull();
+    });
+
     it("distinguishes repeated answers, different values and incompatible grading definitions", () => {
         const now = sitting(10);
         const previous = sitting(2);

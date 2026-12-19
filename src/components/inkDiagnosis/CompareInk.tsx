@@ -11,7 +11,7 @@ import { resolveInkSubject } from "@/lib/inkDiagnosis/resolveSubject";
 import { compareInkPair, compareInkSittings, type InkSitting } from "@/lib/inkDiagnosis/retakes";
 import { extractInkEvidence, resolveInkRegion } from "@/lib/inkDiagnosis/geometry";
 import { formatKoreanDateTime } from "@/lib/pure";
-import { buildStudentResultHref } from "@/lib/studentResultHub";
+import { buildStudentAttemptSeries, buildStudentResultHref, mergeSelectedAttemptIntoPeers } from "@/lib/studentResultHub";
 import InkLens, { InkOverview } from "./InkLens";
 import styles from "./CompareInk.module.css";
 
@@ -185,8 +185,8 @@ function timeChange({ before, after }: Pair) {
     return `풀이 시간 ${Math.abs(diff)}초 ${diff < 0 ? "감소" : "증가"}`;
 }
 
-function Comparison({ items, original, retake, ordinal, loadSitting, currentFeedback }: Sources & {
-    items: InkSitting[]; original: InkSitting; retake: InkSitting; ordinal: number;
+function Comparison({ items, original, retake, retakeName, loadSitting, currentFeedback }: Sources & {
+    items: InkSitting[]; original: InkSitting; retake: InkSitting; retakeName: string;
 }) {
     const [loaded, setLoaded] = useState<"idle" | "loading" | "error" | Pair>("idle");
     // A teacher may move, remove or return the active note while comparing.
@@ -233,7 +233,7 @@ function Comparison({ items, original, retake, ordinal, loadSitting, currentFeed
                 <SittingView key={`first:${state.before.mark?.step}:${linkKey}`}
                     title="첫 응시" view={{ ...state.before, linkedStep }} compact={overview} />
                 <SittingView key={`next:${state.after.mark?.step}:${linkKey}`}
-                    title={`재시험 ${ordinal}회차`} view={state.after} compact={overview} />
+                    title={`재시험 ${retakeName}`} view={state.after} compact={overview} />
             </div>
             {canCompare && <button type="button" className={styles.mode} onClick={() => setCompact(!compact)}>
                 {overview ? "단계별로 펼쳐 보기" : "두 풀이 한눈에 보기"}
@@ -243,8 +243,19 @@ function Comparison({ items, original, retake, ordinal, loadSitting, currentFeed
     </>;
 }
 
-function Picker({ items, selected, ...sources }: Sources & {
-    items: InkSitting[]; selected: InkSitting;
+// The report numbers every retake, even those that omitted this question.
+// Use the series for labels only. Verified links still control what can open.
+function reportOrdinals(attempt: Attempt, peers: readonly Attempt[]) {
+    const series = buildStudentAttemptSeries(attempt, mergeSelectedAttemptIntoPeers(attempt, [...peers]));
+    const ordinals = new Map<string, number | null>();
+    for (const { attempt: { id }, kind, ordinal } of series) {
+        ordinals.set(id, kind === "retake" && !ordinals.has(id) ? ordinal : null);
+    }
+    return ordinals;
+}
+
+function Picker({ items, selected, ordinals, ...sources }: Sources & {
+    items: InkSitting[]; selected: InkSitting; ordinals: ReadonlyMap<string, number | null>;
 }) {
     const original = items.find(item => item.kind === "original");
     const retakes = items.filter(item => item.kind === "retake");
@@ -253,31 +264,39 @@ function Picker({ items, selected, ...sources }: Sources & {
     const index = Math.max(0, retakes.findIndex(item => choice ? item.attempt.id === choice : item === selected));
     const retake = retakes[index];
     if (!original || !retake) return null;
+    function roundName(item: InkSitting) {
+        const ordinal = ordinals.get(item.attempt.id);
+        return ordinal == null ? `${formatKoreanDateTime(item.attempt.finishedAt)} 응시` : `${ordinal}회차`;
+    }
     return <section className={styles.compare} aria-label="첫 응시와 재시험 필기 비교">
         <div className={styles.heading}>
             <strong>{original.row.questionNumber}번 · 첫 응시와 재시험</strong>
             {retakes.length > 1
                 ? <select aria-label="비교할 재시험" value={retake.attempt.id}
                     onChange={event => setChoice(event.target.value)}>
-                    {retakes.map((item, i) => <option key={item.attempt.id} value={item.attempt.id}>
-                        {i + 1}회차 · {label(item.row)} · {formatKoreanDateTime(item.attempt.finishedAt)}{item.isSelected && " (현재 보고서)"}
+                    {retakes.map(item => <option key={item.attempt.id} value={item.attempt.id}>
+                        {ordinals.get(item.attempt.id) != null && `${roundName(item)} · `}
+                        {label(item.row)} · {formatKoreanDateTime(item.attempt.finishedAt)}{item.isSelected && " (현재 보고서)"}
                     </option>)}
                 </select>
                 : <span>{formatKoreanDateTime(retake.attempt.finishedAt)} · {label(retake.row)}</span>}
             {activeIndex >= 0 && activeIndex !== index && <span role="status">
-                현재 보고서는 재시험 {activeIndex + 1}회차입니다. 비교에는 {index + 1}회차를 사용합니다.
+                현재 보고서는 재시험 {roundName(retakes[activeIndex])}입니다. 비교에는 {roundName(retake)}를 사용합니다.
             </span>}
         </div>
         <Comparison key={scope(retake.attempt)} original={original} retake={retake}
-            items={items} ordinal={index + 1} {...sources} />
+            items={items} retakeName={roundName(retake)} {...sources} />
     </section>;
 }
 
 export default function CompareInk({ attempt, row, peers, ...sources }: CompareInkProps) {
-    const comparison = useMemo(() => compareInkSittings(attempt, row, peers), [attempt, row, peers]);
+    const comparison = useMemo(() => {
+        const verified = compareInkSittings(attempt, row, peers);
+        return verified && { ...verified, ordinals: reportOrdinals(attempt, peers) };
+    }, [attempt, row, peers]);
     if (!comparison) return null;
     const { items, selectedIndex, comparisonIndex } = comparison;
     const selected = items[selectedIndex].kind === "retake" ? items[selectedIndex] : items[comparisonIndex];
     return <Picker key={JSON.stringify([attempt.id, row.questionId, items.map(viewKey)])}
-        items={items} selected={selected} {...sources} />;
+        items={items} selected={selected} ordinals={comparison.ordinals} {...sources} />;
 }
