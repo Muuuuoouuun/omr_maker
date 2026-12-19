@@ -19,6 +19,8 @@ import {
     type WorkspaceContext,
 } from "@/lib/workspaceContext";
 import { canUseCanonicalBrowserDataPlane } from "@/lib/productionBrowserBoundary";
+import { MAX_INK_COMMENT, parseAnchor } from "@/lib/inkDiagnosis/anchorFormat";
+import { focusLabel, validInkFocus } from "@/lib/inkDiagnosis/focus";
 
 const FEEDBACK_KEY = "omr_attempt_feedback";
 
@@ -214,13 +216,25 @@ function normalizeQuestionComment(value: unknown): QuestionFeedbackComment | nul
     const body = stringValue(value.body);
     if (questionId === undefined || questionNumber === undefined || !body) return null;
     const visibility = value.visibility === "teacher_only" ? "teacher_only" : "student_visible";
-    return {
+    const comment: QuestionFeedbackComment = {
         id: stringValue(value.id) || deterministicCommentId(questionId, questionNumber, body, visibility),
         questionId,
         questionNumber,
         body,
         visibility,
     };
+    if (value.visibility === "student_visible" && validInkFocus(value.inkFocus) && parseAnchor(comment, true)
+        && body.length <= MAX_INK_COMMENT && Number.isSafeInteger(questionId) && questionId > 0
+        && Number.isSafeInteger(questionNumber) && questionNumber > 0) {
+        comment.inkFocus = value.inkFocus;
+    }
+    return comment;
+}
+
+function normalizeComments(value: unknown): QuestionFeedbackComment[] {
+    return Array.isArray(value)
+        ? value.map(normalizeQuestionComment).filter((item): item is QuestionFeedbackComment => !!item)
+        : [];
 }
 
 function normalizeFeedbackMarkup(value: unknown): FeedbackMarkup | undefined {
@@ -258,9 +272,7 @@ export function sanitizeAttemptFeedbackPayload(value: unknown): AttemptFeedback 
     if (!id || !attemptId || !examId || !createdAt || !updatedAt) return null;
 
     const status = value.status === "returned" || value.status === "archived" ? value.status : "draft";
-    const questionComments = Array.isArray(value.questionComments)
-        ? value.questionComments.map(normalizeQuestionComment).filter((item): item is QuestionFeedbackComment => !!item)
-        : [];
+    const questionComments = normalizeComments(value.questionComments);
 
     return {
         id,
@@ -410,7 +422,9 @@ export function feedbackFromSupabaseRow(row: SupabaseAttemptFeedbackRow | { payl
         status: row.status || feedback.status,
         revision: typeof row.revision === "number" ? row.revision : feedback.revision,
         summary: row.summary || feedback.summary,
-        questionComments: Array.isArray(row.question_comments) ? row.question_comments : feedback.questionComments,
+        questionComments: Array.isArray(row.question_comments)
+            ? fallback?.questionComments ?? normalizeComments(row.question_comments)
+            : feedback.questionComments,
         markup: row.markup || feedback.markup,
         downloadPolicy: normalizeFeedbackDownloadPolicy(row.download_policy || feedback.downloadPolicy),
         delivery: normalizeFeedbackDelivery({
@@ -914,7 +928,11 @@ export function canDownloadReturnedMarkup(feedback: AttemptFeedback | null | und
 export function buildFeedbackDownloadText(feedback: AttemptFeedback): string {
     const comments = feedback.questionComments
         .filter(comment => comment.visibility === "student_visible")
-        .map(comment => `${comment.questionNumber}. ${comment.body}`)
+        .map(comment => {
+            const focus = focusLabel(normalizeQuestionComment(comment)?.inkFocus);
+            const note = `${comment.questionNumber}. ${comment.body}`;
+            return focus ? `${note}\n   다음 시험에서 확인할 기준 · ${focus}` : note;
+        })
         .join("\n");
     return [
         "OMR Feedback",

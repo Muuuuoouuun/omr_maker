@@ -55,3 +55,29 @@ describe("teacher feedback conflict messages", () => {
         });
     });
 });
+
+describe("teacher feedback scope", () => {
+    beforeEach(() => vi.clearAllMocks());
+    const feedback = {
+        id: "feedback:a", attemptId: "a", examId: "exam", organizationId: "class", studentProfileId: "student",
+    };
+
+    it.each([{ attemptId: "b" }, { examId: "other" }, { organizationId: "other" }, { studentProfileId: "other" }])(
+        "rejects a mismatched envelope before writing the local cache %#", async other => {
+            const { loadTeacherAttemptFeedback } = await import("./teacherFeedbackClient");
+            mocks.load.mockResolvedValueOnce({ status: "loaded", item: { feedback: { ...feedback, ...other } } });
+            await expect(loadTeacherAttemptFeedback("a", feedback)).rejects.toThrow(/응시 정보/);
+            expect(mocks.cache).not.toHaveBeenCalled();
+        });
+
+    it("distinguishes no draft from a failed read", async () => {
+        const { loadTeacherAttemptFeedback } = await import("./teacherFeedbackClient");
+        mocks.load.mockResolvedValueOnce({ status: "not_found" }).mockResolvedValueOnce({ status: "unauthorized" })
+            .mockResolvedValueOnce({ status: "service_unavailable" });
+        expect(await loadTeacherAttemptFeedback("a", feedback)).toBeNull();
+        await expect(loadTeacherAttemptFeedback("a", feedback)).rejects.toThrow(/로그인/);
+        await expect(loadTeacherAttemptFeedback("a", feedback)).rejects.toThrow(/불러올/);
+        expect(mocks.cache).not.toHaveBeenCalled();
+        expect(mocks.legacyLoad).not.toHaveBeenCalled();
+    });
+});
