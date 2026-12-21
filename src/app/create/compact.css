@@ -1,0 +1,327 @@
+/* Keep the working fields together. Size controls by the available pane,
+   including when the teacher drags the divider on a wide display. */
+.create-editor-page .create-settings-sidebar {
+  --inset: 16px;
+  padding: var(--inset);
+  scroll-padding-top: 76px;
+}
+
+.create-settings-sidebar .create-settings-sticky-summary {
+  top: calc(-1 * var(--inset));
+  margin: calc(-1 * var(--inset)) calc(-1 * var(--inset)) 14px;
+  padding: 5px var(--inset);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  box-shadow: none;
+}
+
+.create-settings-sticky-summary .create-settings-toolbar {
+  width: auto;
+  flex: none;
+  gap: 10px;
+  flex-direction: row-reverse;
+}
+
+.create-settings-sidebar .create-settings-sticky-summary > div:first-child {
+  display: block;
+}
+
+.create-settings-sticky-summary .create-settings-view-options-menu {
+  left: auto;
+  right: 0;
+  max-width: calc(100cqw + 14px);
+}
+
+.create-settings-sidebar .create-settings-toolbar .create-publish-chip {
+  font-size: .75rem;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.create-settings-content .create-section-label {
+  padding: 0;
+  margin: 0 0 8px;
+  border: 0;
+  font-size: .94rem;
+}
+
+.create-settings-content .create-section-label .hint {
+  font-size: .76rem;
+  font-weight: 650;
+}
+
+.create-exam-format {
+  display: grid;
+  grid-template-columns: minmax(104px, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+
+.create-exam-format > div > :is(label, span) {
+  display: block;
+  margin-bottom: 5px;
+  font-size: .8rem;
+  font-weight: 750;
+}
+
+.create-count-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+}
+
+.create-count-entry input.input-field {
+  border-radius: 10px 0 0 10px;
+  border-right: 0;
+}
+
+.create-count-entry button {
+  display: grid;
+  place-items: center;
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 0 10px 10px 0;
+  cursor: pointer;
+}
+
+.create-count-entry button[aria-expanded=true] svg { transform: rotate(180deg); }
+.create-exam-format .create-count-buttons[hidden] { display: none; }
+
+.create-exam-format .create-count-buttons,
+.create-settings-content .create-choice-buttons {
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.create-exam-format .create-count-buttons {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.create-settings-content :is(.create-count-buttons, .create-choice-buttons) .btn {
+  min-width: 0;
+  min-height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font-size: .84rem;
+  color: var(--muted);
+  background: var(--surface);
+  box-shadow: none;
+  transform: none;
+}
+
+.create-settings-content :is(.create-count-buttons, .create-choice-buttons) .btn:first-child {
+  border-radius: 9px 0 0 9px;
+}
+
+.create-settings-content :is(.create-count-buttons, .create-choice-buttons) .btn:last-child {
+  border-radius: 0 9px 9px 0;
+}
+
+.create-settings-content :is(.create-count-buttons, .create-choice-buttons) .btn:is(:hover, [aria-pressed=true]) {
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface));
+  color: var(--primary);
+}
+
+.create-settings-content :is(.create-count-buttons, .create-choice-buttons) .btn[aria-pressed=true] {
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+}
+
+.create-answer-entry {
+  margin: 16px 0 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.create-editor-hint {
+  margin: 12px 0;
+  font-size: .8rem;
+  color: var(--muted);
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.create-settings-content .create-question-quick-card {
+  padding: 12px;
+  margin: 12px 0;
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+  border-radius: 12px;
+}
+
+.create-question-quick-header > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.create-question-quick-header select.input-field {
+  width: auto;
+  max-width: 55%;
+  padding: 6px;
+  font-size: .84rem;
+}
+
+.create-question-quick-card .create-question-quick-body {
+  gap: 8px;
+}
+
+.create-question-quick-card .create-question-quick-row {
+  grid-template-columns: 28px minmax(0,1fr);
+  gap: 6px;
+}
+
+.create-question-quick-row :is(.create-question-answer-buttons, .create-question-score-buttons) {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0,1fr);
+  gap: 4px;
+}
+
+.create-question-quick-row .create-question-score-buttons {
+  grid-template-columns: repeat(4, minmax(0,1fr)) 60px;
+}
+
+.create-question-quick-row :is(.create-question-answer-buttons, .create-question-score-buttons) button,
+.create-question-quick-row .create-question-score-buttons input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  border-radius: 9px;
+  font-size: .86rem;
+}
+
+.create-question-quick-row .create-question-score-buttons input { text-align: center; }
+
+.create-question-quick-row .create-question-label-buttons button {
+  min-height: 36px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.create-question-more { margin-top: 12px; }
+.create-question-more > div {
+  border-top: 1px solid var(--border);
+  padding: 10px 0;
+}
+.create-question-more > div > button[aria-expanded] { min-height: 44px; }
+.create-question-more > div > button[aria-expanded] > div:last-child { flex: none; }
+.create-question-more > div > button[aria-expanded] > div:first-child { word-break: keep-all; }
+.create-question-quick-card .create-question-label-buttons button[hidden] { display: none; }
+.create-question-quick-body input.input-field { min-width: 0; }
+
+.create-settings-content .create-setup-fold {
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.create-setup-fold > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  font-size: .86rem;
+  font-weight: 800;
+  word-break: keep-all;
+}
+
+.create-setup-fold > summary::-webkit-details-marker { display: none; }
+.create-setup-fold > summary small {
+  margin-left: auto;
+  font-size: .75rem;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: right;
+}
+
+.create-setup-fold > summary svg { flex: none; }
+.create-setup-fold[open] > summary svg { transform: rotate(180deg); }
+.create-label-batch-content { padding-bottom: 12px; }
+.create-label-batch-content .create-label-batch-count { display: block; margin-bottom: 6px; }
+.create-settings-content .create-setup-fold:last-of-type { margin-bottom: 12px; }
+
+@container create-settings (max-width: 283px) {
+  .create-settings-content .create-count-buttons { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .create-exam-format { grid-template-columns: minmax(0, 1fr); }
+  .create-question-quick-card .create-question-quick-row { grid-template-columns: 1fr; }
+  .create-settings-content .create-section-label { flex-wrap: wrap; }
+  .create-settings-sidebar .create-settings-toolbar { gap: 4px; }
+}
+
+@media (max-width: 1279px), (pointer: coarse) {
+  .create-settings-content :is(.create-count-buttons, .create-choice-buttons) .btn,
+  .create-question-quick-row :is(button, input),
+  .create-question-quick-header select.input-field {
+    min-height: 44px;
+  }
+  .create-question-quick-row .create-question-score-buttons {
+    grid-template-columns: repeat(4, minmax(44px, 1fr)) minmax(44px, 60px);
+  }
+  .create-question-quick-row .create-question-label-buttons { gap: 4px; }
+  .create-question-quick-row .create-question-label-buttons button { padding-inline: 4px; }
+  .create-exam-format .create-count-buttons {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  }
+  @container create-settings (max-width: 295px) {
+    .create-exam-format .create-count-buttons {
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+    .create-question-quick-card .create-question-quick-row {
+      grid-template-columns: 1fr;
+    }
+  }
+}
+
+@media (max-width: 1279px) {
+  /* Let wrapped tools contribute their actual height above the tab strip. */
+  .create-editor-page .create-editor-shell-header { height: auto; }
+  .create-editor-page .create-editor-header { padding-block: 5px !important; gap: 4px; }
+  .create-editor-page .create-editor-actions { gap: 5px !important; }
+  .create-workspace .create-mobile-panel-nav {
+    gap: 0;
+    padding: 0 8px;
+    box-shadow: none;
+    background: var(--surface);
+  }
+  .create-workspace .create-mobile-panel-nav button,
+  .create-workspace .create-mobile-panel-nav button.is-active {
+    min-height: 44px;
+    padding: 4px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  .create-workspace .create-mobile-panel-nav button.is-active {
+    color: var(--primary);
+    border-bottom-color: currentColor;
+  }
+}
+
+@media (max-width: 720px) {
+  .create-editor-brand .brand-logo__text { display: none; }
+  .create-editor-page .create-editor-brand { justify-content: flex-start; }
+  .create-primary-actions--mobile .btn { padding-inline: 6px; font-size: .84rem; }
+  .create-editor-page .create-primary-actions--mobile { padding: 6px; margin-block: 6px max(6px, var(--app-safe-area-bottom)); }
+  html:not([data-app-keyboard="open"]) .create-editor-page .create-mobile-header-save { display: none; }
+  .create-editor-page .create-editor-header { gap: 2px; padding: 4px 12px !important; }
+  .create-editor-page .create-editor-actions { padding: 2px 0; }
+  .create-editor-page .create-editor-actions button { padding-inline: 8px !important; }
+  .create-editor-page .create-settings-sticky-summary > div:first-child > div { font-size: .68rem !important; }
+  .create-editor-page .create-settings-sidebar { --inset: 12px; }
+}

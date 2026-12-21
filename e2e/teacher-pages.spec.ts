@@ -740,7 +740,10 @@ test.describe("Create page label memory", () => {
 
         const labelCard = page.locator(".create-label-batch-card");
         await revealCreateSetting(page, labelCard);
-        await expect(labelCard.getByText("문항 라벨 일괄 적용")).toBeVisible();
+        const summary = labelCard.locator("summary");
+        await expect(summary).toContainText("문항 라벨 일괄 적용");
+        await expect(labelCard.getByPlaceholder("단원")).toBeHidden();
+        await summary.click();
         await expect(labelCard.getByText(/Demo fixture-teacher-owner 최근/)).toBeVisible();
 
         const hideGrammar = labelCard.getByRole("button", { name: "문법 후보 숨김" });
@@ -774,16 +777,23 @@ test.describe("Create page label memory", () => {
 
         const input = page.getByLabel("문항 수 직접 입력");
         const presetButtons = page.locator(".create-count-buttons .btn");
+        const toggle = page.getByRole("button", { name: "문항 수 선택", exact: true });
+        await expect(toggle).toHaveAttribute("aria-expanded", "false");
+        await toggle.click();
         await expect(presetButtons).toHaveCount(6);
         for (let index = 0; index < 6; index += 1) {
             const box = await presetButtons.nth(index).boundingBox();
             expect(box?.height).toBeGreaterThanOrEqual(44);
+            expect(box?.width).toBeGreaterThanOrEqual(44);
         }
         const lastPresetBox = await presetButtons.nth(5).boundingBox();
         const inputBox = await input.boundingBox();
         expect(lastPresetBox).not.toBeNull();
         expect(inputBox).not.toBeNull();
-        expect(lastPresetBox!.x + lastPresetBox!.width).toBeLessThanOrEqual(inputBox!.x);
+        expect(lastPresetBox!.y).toBeGreaterThanOrEqual(inputBox!.y + inputBox!.height);
+        await presetButtons.nth(1).click();
+        await expect(toggle).toHaveAttribute("aria-expanded", "false");
+        await expect(input).toHaveValue("25");
 
         await input.fill("45");
         await input.press("Enter");
@@ -791,6 +801,38 @@ test.describe("Create page label memory", () => {
         await expect(input).toHaveValue("45");
         await expect(page.getByText("새 시험 · 45문항 · 5지선다")).toBeVisible();
     });
+
+    for (const width of [320, 1440]) {
+        test(`keeps core fields visible and opens one question editor at ${width}px`, async ({ page }) => {
+            await page.setViewportSize({ width, height: 844 });
+            await page.goto("/create");
+            const fast = page.getByLabel("빠른 정답 입력");
+            await revealCreateSetting(page, fast);
+            await expect(fast).toBeEnabled();
+            await expect(fast).toBeInViewport({ ratio: 1 });
+            await expect(page.getByLabel("시험 제목")).toBeInViewport({ ratio: 1 });
+            await fast.fill("12");
+            const tabs = page.getByRole("tablist", { name: "출제 작업 화면" });
+            if (width === 320) await tabs.getByRole("tab", { name: "미리보기" }).click();
+            await page.getByRole("button", { name: "문제 2번 편집", exact: true }).click();
+            const editor = page.locator("#create-question-editor");
+            await expect(editor).toBeFocused();
+            const sticky = page.locator(".create-settings-sticky-summary");
+            await expect(sticky).toBeInViewport({ ratio: 1 });
+            const answers = editor.locator(".create-question-answer-buttons button");
+            await expect(answers).toHaveCount(5);
+            await expect(answers.last()).toBeInViewport({ ratio: 1 });
+            const tops = await answers.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().top));
+            expect(new Set(tops).size).toBe(1);
+            await answers.last().click();
+            await expect(answers.last()).toHaveAttribute("aria-pressed", "true");
+            await editor.getByRole("button", { name: "독해" }).click();
+            await expect(editor.getByRole("button", { name: "독해" })).toHaveAttribute("aria-pressed", "true");
+            await page.locator(".create-publish-chip").click();
+            await page.locator(".create-design-metric-mini").first().click();
+            await expect(page.locator(".create-label-batch-card").getByPlaceholder("단원")).toBeVisible();
+        });
+    }
 
     test("clamps an over-limit question count to 50 with an inline notice", async ({ page }) => {
         await page.goto("/create");
@@ -897,7 +939,8 @@ test.describe("Create page label memory", () => {
         }
 
         const labelCard = page.locator(".create-label-batch-card");
-        await labelCard.scrollIntoViewIfNeeded();
+        await summary.click();
+        await labelCard.locator("summary").click();
         const labelActions = labelCard.locator(".create-label-memory-actions button, .create-label-batch-presets button:visible");
         const labelActionCount = await labelActions.count();
         expect(labelActionCount).toBeGreaterThan(0);

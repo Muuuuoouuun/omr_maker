@@ -14,6 +14,7 @@ interface OMRCardViewProps {
   selectedQuestionId?: number | null;
   onAnswerClick?: (questionId: number, optionIndex: number) => void;
   onQuestionClick?: (id: number) => void;
+  onQuestionEdit?: (id: number) => void;
   mode?: "solve" | "view" | "editor";
   correctAnswers?: Record<number, number>;
   columns?: number; // Optional hint for column count
@@ -50,6 +51,7 @@ export default function OMRCardView({
   selectedQuestionId = null,
   onAnswerClick,
   onQuestionClick,
+  onQuestionEdit,
   mode = "solve",
   correctAnswers,
   columns = 1,
@@ -170,7 +172,7 @@ export default function OMRCardView({
                   className="q-card-num q-card-select-button"
                   onClick={(event) => {
                     event.stopPropagation();
-                    onQuestionClick(q.id);
+                    (onQuestionEdit ?? onQuestionClick)(q.id);
                   }}
                   aria-label={isEditor ? `문제 ${q.number}번 편집` : `${q.number}번 문항으로 이동`}
                   aria-pressed={isEditor ? isSelected : undefined}

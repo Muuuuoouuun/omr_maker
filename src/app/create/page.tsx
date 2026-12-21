@@ -1,5 +1,6 @@
 "use client";
 
+import "./compact.css";
 import { useAnswerKeyDetection } from "./useAnswerKeyDetection";
 import CsatImportPanel from "./CsatImportPanel";
 import { isCsatNumeric, pdfTextItems } from "@/lib/csatImport";
@@ -552,8 +553,8 @@ function CreateConfirmDialog({
                     color: 'var(--foreground)',
                     border: '1px solid var(--border)',
                     borderRadius: 'var(--radius-lg)',
-                    boxShadow: '0 24px 60px rgba(0,0,0,0.28)',
                     padding: '1.5rem',
+                    boxShadow: '0 24px 60px rgba(0,0,0,0.28)',
                 }}
             >
                 <h2 id={titleId} style={{ fontSize: '1.15rem', fontWeight: 800, marginBottom: '0.65rem' }}>
@@ -767,6 +768,7 @@ function CreateOMRPageInner() {
 
     // Interaction State
     const [selectedQuestionId, setSelectedQuestionId] = useState<number | null>(null);
+    const [showAllLabels, setShowAllLabels] = useState(false);
     const [customLabel, setCustomLabel] = useState("");
     const [labelBatch, setLabelBatch] = useState<LabelBatchState>({
         start: 1,
@@ -795,6 +797,8 @@ function CreateOMRPageInner() {
     const [sidebarWidth, setSidebarWidth] = useState(SETTINGS_SIDEBAR_DEFAULT_WIDTH);
     const [settingsZoom, setSettingsZoom] = useState(1);
     const [isPreviewCollapsed, setIsPreviewCollapsed] = useState(false);
+    const countTriggerRef = useRef<HTMLButtonElement>(null);
+    const [showCountPresets, setShowCountPresets] = useState(false);
     const [mobileWorkspacePanel, setMobileWorkspacePanel] = useState<CreateWorkspacePanel>(() => initialCreateWorkspacePanel(editId));
     const [activeResizer, setActiveResizer] = useState<'pdf' | 'sidebar' | null>(null);
     const createWorkspaceRef = useRef<HTMLDivElement>(null);
@@ -970,8 +974,24 @@ function CreateOMRPageInner() {
     const scrollSettingsToAnchor = useCallback((anchorId: string) => {
         const sidebar = settingsSidebarRef.current;
         const target = sidebar?.querySelector<HTMLElement>(`#${anchorId}`);
-        target?.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (!sidebar || !target) return;
+        const fold = target.closest("details");
+        if (fold) fold.open = true;
+        const destination = fold ?? target;
+        // Keep the header and the PDF/preview panes in place.
+        const sticky = sidebar.querySelector(".create-settings-sticky-summary");
+        const top = sticky?.getBoundingClientRect().bottom ?? sidebar.getBoundingClientRect().top;
+        sidebar.scrollTop += destination.getBoundingClientRect().top - top - 10;
+        (fold?.querySelector("summary") ?? target).focus({ preventScroll: true });
     }, []);
+
+    // Only an explicit number-button edit should leave the mobile preview.
+    // Filling bubbles and focusing numeric answers keep the current workspace.
+    const editFromPreview = (id: number) => {
+        setSelectedQuestionId(id);
+        setMobileWorkspacePanel("settings");
+        window.requestAnimationFrame(() => scrollSettingsToAnchor("create-question-editor"));
+    };
 
     const toggleComfortSidebarWidth = useCallback(() => {
         const nextWidth = sidebarWidth >= SETTINGS_SIDEBAR_COMFORT_WIDTH - 24
@@ -3539,7 +3559,6 @@ function CreateOMRPageInner() {
                     width: `${sidebarWidth}px`,
                     minWidth: `${SETTINGS_SIDEBAR_MIN_WIDTH}px`,
                     flex: isPreviewCollapsed ? `1 1 ${sidebarWidth}px` : `0 0 ${sidebarWidth}px`,
-                    padding: '1.5rem',
                     overflowY: 'auto',
                     background: 'var(--surface)',
                     borderRight: '1px solid var(--border)',
@@ -3605,17 +3624,20 @@ function CreateOMRPageInner() {
                                     </button>
                                 </div>
                             </details>
-                            <span
+                            <button
+                                type="button"
+                                onClick={() => scrollSettingsToAnchor("create-design-review")}
+                                aria-controls="create-design-review"
                                 className={`create-publish-chip ${serviceReadiness.canOpenDistribution && validationSummary.warnings.length === 0 ? 'is-ready' : 'needs-work'}`}
                                 title={serviceReadiness.detail}
                             >
                                 {validationSummary.warnings.length > 0 ? '경고 확인' : serviceReadiness.canOpenDistribution ? '배포 가능' : '확인 필요'}
-                            </span>
+                            </button>
                         </div>
                     </div>
 
                     <div className="create-settings-content" style={{ zoom: settingsZoom } as CSSProperties & { zoom: number }}>
-                    <div style={{ marginBottom: '1.5rem' }}>
+                    <div>
                         {answerKeyPdf && (
                             <div style={{ marginBottom: '1rem', padding: '0.8rem', background: 'color-mix(in srgb, var(--success) 10%, var(--surface))', borderRadius: 'var(--radius-md)', border: '1px solid color-mix(in srgb, var(--success) 28%, var(--border))', fontSize: '0.85rem' }}>
                                 <div style={{ color: 'var(--text-success)', fontWeight: 700, marginBottom: '0.2rem' }}>✓ 참고용 답지 등록됨</div>
@@ -3632,96 +3654,11 @@ function CreateOMRPageInner() {
                             </div>
                         )}
 
-                        {hasValidationIssues && <div className="create-design-check-compact" role="status" aria-label="시험 설계 확인 필요">
-                            <div className="create-design-check-top">
-                                <div className="create-design-check-title">
-                                    <span>설계 체크</span>
-                                </div>
-                                <span
-                                    className={`create-design-check-pill ${designSummary.answered === questionsCount ? 'is-ready' : 'needs-work'}`}
-                                >
-                                    {designSummary.answered}/{questionsCount} 정답
-                                </span>
-                            </div>
-
-                            <div className="create-design-metrics-mini">
-                                {[
-                                    { label: '개념', value: `${designSummary.conceptTagged}/${questionsCount}`, anchor: 'create-label-batch-anchor', hint: '라벨 일괄 적용으로 이동' },
-                                    { label: 'PDF', value: `${designSummary.pdfLinked}/${questionsCount}`, anchor: 'create-region-calibration-anchor', hint: '문항 영역 보정으로 이동' },
-                                    { label: '필기', value: `${designSummary.pdfRegionLinked}/${questionsCount}`, anchor: 'create-region-calibration-anchor', hint: '문항 영역 보정으로 이동' },
-                                    { label: '지문', value: `${designSummary.passageGroupCount}묶음`, anchor: 'create-region-calibration-anchor', hint: '공통 지문 연결 영역 확인' },
-                                ].map(item => (
-                                    <button
-                                        key={item.label}
-                                        type="button"
-                                        className="create-design-metric-mini"
-                                        onClick={() => scrollSettingsToAnchor(item.anchor)}
-                                        title={item.hint}
-                                        aria-label={`${item.label} ${item.value} · ${item.hint}`}
-                                    >
-                                        <span>{item.label}</span>
-                                        <strong>{item.value}</strong>
-                                    </button>
-                                ))}
-                            </div>
-
-                            <div
-                                className="create-readiness-line"
-                                style={{
-                                    '--readiness-color': serviceReadinessTone.color,
-                                    '--readiness-accent': serviceReadinessTone.accent,
-                                    '--readiness-bg': serviceReadinessTone.background,
-                                    '--readiness-border': serviceReadinessTone.border,
-                                } as CSSProperties}
-                                title={serviceReadiness.detail}
-                            >
-                                <span className="create-readiness-dot" />
-                                <strong>운영 점검</strong>
-                                <span>{serviceReadiness.label}</span>
-                                <em>{serviceReadiness.detail}</em>
-                            </div>
-
-                            <div className="create-readiness-mini-list">
-                                {compactReadinessItems.map(item => {
-                                    const tone = readinessTone(item.status);
-                                    return (
-                                        <div
-                                            key={item.key}
-                                            className="create-readiness-mini-item"
-                                            title={item.message}
-                                            style={{
-                                                '--readiness-item-color': tone.accent,
-                                            } as CSSProperties}
-                                        >
-                                            <span>{item.label}</span>
-                                            <strong>{item.value}</strong>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-
-                            {designSummary.totalExpectedMin > 0 && (
-                                <div className="create-design-check-note">
-                                    예상 풀이시간 약 {designSummary.totalExpectedMin}분
-                                </div>
-                            )}
-
-                            <div
-                                className={`create-validation-line ${hasValidationIssues ? 'needs-work' : 'is-ready'}`}
-                                title={validationTooltip}
-                            >
-                                <div>
-                                    <strong>{validationSummary.warnings.length > 0 ? '경고 확인' : validationSummary.isPublishable ? '배포 가능' : '수정 필요'}</strong>
-                                    <span>{validationSummary.errors.length} 오류 · {validationSummary.warnings.length} 경고</span>
-                                </div>
-                            </div>
-                        </div>}
-
                         <div className="create-section-label">
-                            <span className="step">1</span>시험 기본
+                            <span className="step">1</span>
+                            <label htmlFor="create-exam-title">시험 제목</label>
+                            {!pdfFile && <span className="hint">PDF 없이도 시작 가능</span>}
                         </div>
-                        <p style={{ fontSize: 'var(--type-caption)', color: 'var(--muted)', lineHeight: 1.5, marginBottom: '0.75rem' }}>PDF 없이 OMR부터 만들 수 있습니다. 제목·문항 수를 확인한 뒤 정답을 입력하세요. 라벨·필기 영역은 나중에 보강해도 됩니다.</p>
-                        <label htmlFor="create-exam-title" style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem', fontWeight: 500 }}>시험 제목</label>
                         <input
                             id="create-exam-title"
                             type="text"
@@ -3732,65 +3669,90 @@ function CreateOMRPageInner() {
                             style={{ width: '100%', padding: '0.6rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--background)' }}
                         />
                     </div>
-
-                    <ExamSetupPanel key={editorDraftSlot}
-                        totalScore={questions.reduce((sum, question) => sum + (question.score || 0), 0)}
-                        targetTotalScore={targetTotalScore} onTargetTotalScore={setTargetTotalScore}
-                        pdfPageRange={pdfPageRange} onPdfPageRange={value => { setPdfPageRange(value); setMappingWarning(""); }}
-                        mappingWarning={mappingWarning} mappingBusy={isDetectingLocation}
-                        onPreset={requestSetupPreset} onMixedPoints={requestMixedPoints}
-                    />
-
-                    <div className="create-compact-control-row" style={{ marginBottom: '0.75rem' }}>
-                        <div className="create-compact-control-label">
-                            <span>문항 수</span>
-                        </div>
-                        <div style={{ minWidth: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 4.25rem', gap: '0.35rem' }}>
-                            <div
-                                className="create-count-buttons"
-                                style={{ gridTemplateColumns: 'repeat(6, minmax(0, 2.15rem))', gap: '0.25rem', justifyContent: 'start', alignSelf: 'center' }}
-                            >
-                                {[20, 25, 30, 40, 45, 50].map(count => (
-                                    <button
-                                        key={count}
-                                        type="button"
-                                        className={`btn ${questionsCount === count ? 'btn-primary' : 'btn-secondary'}`}
-                                        style={{ minWidth: 0, minHeight: 34, padding: '0.28rem 0.12rem', fontSize: '0.72rem' }}
-                                        disabled={!initialDefaultsReady}
-                                        onClick={() => {
-                                            setQuestionCountNotice("");
-                                            setQuestionCountInput(String(count));
-                                            handleQuestionCountChange(count);
-                                        }}
-                                    >
-                                        {count}
-                                    </button>
-                                ))}
+                    <div className="create-exam-format">
+                        <div>
+                            <label htmlFor="create-count-input">문항 수</label>
+                            <div className="create-count-entry">
+                                <input
+                                    id="create-count-input"
+                                    type="number"
+                                    min={MIN_QUESTION_COUNT}
+                                    max={MAX_QUESTION_COUNT}
+                                    step={1}
+                                    inputMode="numeric"
+                                    aria-label="문항 수 직접 입력"
+                                    aria-describedby={showQuestionCountNotice ? "question-count-notice" : undefined}
+                                    title={`${MIN_QUESTION_COUNT}~${MAX_QUESTION_COUNT}문항 직접 입력`}
+                                    value={questionCountInput}
+                                    disabled={!initialDefaultsReady}
+                                    onChange={event => {
+                                        setQuestionCountNotice("");
+                                        setQuestionCountInput(event.target.value);
+                                    }}
+                                    onBlur={commitQuestionCountInput}
+                                    onKeyDown={event => {
+                                        if (event.key !== 'Enter') return;
+                                        event.preventDefault();
+                                        commitQuestionCountInput();
+                                    }}
+                                    className="input-field"
+                                    style={{ width: '100%', minWidth: 0, minHeight: 44, padding: '0.42rem 0.35rem', textAlign: 'center', fontWeight: 850 }}
+                                />
+                                <button
+                                    type="button"
+                                    disabled={!initialDefaultsReady}
+                                    ref={countTriggerRef}
+                                    aria-label="문항 수 선택"
+                                    aria-expanded={showCountPresets}
+                                    aria-controls="create-count-presets"
+                                    onClick={() => setShowCountPresets(open => !open)}
+                                >
+                                    <ChevronDown size={16} aria-hidden="true" />
+                                </button>
                             </div>
-                            <input
-                                type="number"
-                                min={MIN_QUESTION_COUNT}
-                                max={MAX_QUESTION_COUNT}
-                                step={1}
-                                inputMode="numeric"
-                                aria-label="문항 수 직접 입력"
-                                aria-describedby={showQuestionCountNotice ? "question-count-notice" : undefined}
-                                title={`${MIN_QUESTION_COUNT}~${MAX_QUESTION_COUNT}문항 직접 입력`}
-                                value={questionCountInput}
-                                disabled={!initialDefaultsReady}
-                                onChange={event => {
-                                    setQuestionCountNotice("");
-                                    setQuestionCountInput(event.target.value);
-                                }}
-                                onBlur={commitQuestionCountInput}
-                                onKeyDown={event => {
-                                    if (event.key !== 'Enter') return;
-                                    event.preventDefault();
-                                    commitQuestionCountInput();
-                                }}
-                                className="input-field"
-                                style={{ width: '100%', minWidth: 0, minHeight: 44, padding: '0.42rem 0.35rem', textAlign: 'center', fontWeight: 850 }}
-                            />
+                        </div>
+                        <div role="group" aria-label="선택지 수">
+                            <span>선택지 수</span>
+                            <div className="create-choice-buttons">
+                                <button
+                                    className={`btn ${defaultChoices === 5 ? 'btn-primary' : 'btn-secondary'}`}
+                                    style={{ padding: '0.5rem 0.35rem' }}
+                                    disabled={!initialDefaultsReady}
+                                    aria-pressed={defaultChoices === 5}
+                                    onClick={() => handleDefaultChoicesChange(5)}
+                                >
+                                    5지선다
+                                </button>
+                                <button
+                                    className={`btn ${defaultChoices === 4 ? 'btn-primary' : 'btn-secondary'}`}
+                                    style={{ padding: '0.5rem 0.35rem' }}
+                                    disabled={!initialDefaultsReady}
+                                    aria-pressed={defaultChoices === 4}
+                                    onClick={() => handleDefaultChoicesChange(4)}
+                                >
+                                    4지선다
+                                </button>
+                            </div>
+                        </div>
+                        <div id="create-count-presets" className="create-count-buttons" hidden={!showCountPresets} role="group" aria-label="문항 수 선택">
+                            {[20, 25, 30, 40, 45, 50].map(count => (
+                                <button
+                                    key={count}
+                                    type="button"
+                                    className={`btn ${questionsCount === count ? 'btn-primary' : 'btn-secondary'}`}
+                                    aria-pressed={questionsCount === count}
+                                    disabled={!initialDefaultsReady}
+                                    onClick={() => {
+                                        setQuestionCountNotice("");
+                                        setQuestionCountInput(String(count));
+                                        setShowCountPresets(false);
+                                        countTriggerRef.current?.focus({ preventScroll: true });
+                                        handleQuestionCountChange(count);
+                                    }}
+                                >
+                                    {count}
+                                </button>
+                            ))}
                         </div>
                         {showQuestionCountNotice && (
                             <p
@@ -3803,571 +3765,184 @@ function CreateOMRPageInner() {
                         )}
                     </div>
 
-                    <div className="create-compact-control-row" style={{ marginBottom: '0.9rem' }}>
-                        <div className="create-compact-control-label">
-                            <span>선택지 수</span>
+                    <div className="create-answer-entry">
+                        <div className="create-section-label">
+                            <span className="step">2</span>
+                            <label htmlFor="create-fast-answers">빠른 정답 입력</label>
+                            <span className={`hint create-design-check-pill ${designSummary.answered === questionsCount ? 'is-ready' : 'needs-work'}`}>
+                                {designSummary.answered}/{questionsCount} 정답
+                            </span>
                         </div>
-                        <div className="create-choice-buttons">
-                            <button
-                                className={`btn ${defaultChoices === 5 ? 'btn-primary' : 'btn-secondary'}`}
-                                style={{ padding: '0.5rem 0.35rem' }}
-                                disabled={!initialDefaultsReady}
-                                onClick={() => handleDefaultChoicesChange(5)}
-                            >
-                                5지선다
-                            </button>
-                            <button
-                                className={`btn ${defaultChoices === 4 ? 'btn-primary' : 'btn-secondary'}`}
-                                style={{ padding: '0.5rem 0.35rem' }}
-                                disabled={!initialDefaultsReady}
-                                onClick={() => handleDefaultChoicesChange(4)}
-                            >
-                                4지선다
-                            </button>
-                        </div>
+                        {questions.length === 30 && <button type="button" className="btn btn-secondary"
+                            onClick={() => {
+                                setQuestions(previous => previous.map(q => isCsatNumeric(q.number)
+                                    ? { ...q, answerType: "numeric" } : q));
+                                setFastAnswer("");
+                            }}>수능 수학 16~22 · 29~30번 단답형 적용</button>}
+                        <input
+                            id="create-fast-answers"
+                            type="text"
+                            aria-label="빠른 정답 입력"
+                            aria-invalid={Boolean(fastAnswerError)}
+                            aria-describedby={`create-fast-answer-help${fastAnswerError ? ' create-fast-answer-error' : ''}`}
+                            placeholder={hasNumeric ? "문항별로 공백을 넣으세요" : defaultChoices === 4 ? "예: 3124..." : "예: 31251..."}
+                            value={fastAnswer}
+                            disabled={!initialDefaultsReady}
+                            onChange={handleFastAnswerChange}
+                            className="input-field code-entry-input"
+                            style={{ width: '100%', padding: '0.6rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--background)', fontSize: '1rem', letterSpacing: '2px' }}
+                        />
+                        <p id="create-fast-answer-help" style={{ fontSize: 'var(--type-caption)', color: 'var(--muted)', lineHeight: 1.5, marginTop: '0.4rem' }}>
+                            {hasNumeric
+                                ? "공백이나 쉼표로 구분하세요. 단답형은 1~999, 빈 문항은 0 또는 -입니다."
+                                : `1~${defaultChoices}를 순서대로 입력하면 바로 반영됩니다. 빈 문항은 0 또는 -를 쓰세요. 공백·쉼표·줄바꿈도 가능합니다.`}
+                        </p>
+                        {fastAnswerError && <p id="create-fast-answer-error" role="alert" style={{ fontSize: 'var(--type-label)', color: 'var(--error)', lineHeight: 1.5, marginTop: '0.4rem' }}>{fastAnswerError}</p>}
+                    </div>
+                    <div className="create-action-row">
+                        <button
+                            className="btn btn-secondary"
+                            aria-label="정답 인식 마법사 열기"
+                            title="정답 인식 마법사 (답지 추출)"
+                            style={{ border: '1px dashed var(--primary)', color: 'var(--primary)', background: 'color-mix(in srgb, var(--primary) 5%, var(--surface))' }}
+                            onClick={() => setIsImportModalOpen(true)}
+                            disabled={!initialDefaultsReady}
+                        >
+                            <BrainCircuit size={17} />
+                            <span>정답 인식</span>
+                        </button>
+
+                        <button
+                            className="btn btn-secondary"
+                            aria-label={isDetectingLocation ? "PDF 문제 위치 찾는 중" : "PDF 문제 위치 자동 매칭"}
+                            title="PDF 문제 위치 자동 매칭"
+                            style={{ border: '1px solid #0f766e', color: '#0f766e', background: 'rgba(15, 118, 110, 0.06)' }}
+                            onClick={handleAutoDetectLocations}
+                            disabled={isDetectingLocation || !pdfFile}
+                        >
+                            {isDetectingLocation ? <Loader2 size={17} className="animate-spin" /> : <Crosshair size={17} />}
+                            <span>{isDetectingLocation ? "위치 찾는 중" : "PDF 위치 매칭"}</span>
+                        </button>
                     </div>
 
-                    <ExamContentAnalysisPanel
-                        file={pdfFile}
-                        questions={questions}
-                        enabled={hasPlanEntitlement(currentPlan, 'advancedAnalytics')}
-                        onDiscardDraftAnalysis={() => setQuestions(current => discardDraftExamContentAnalysis(current))}
-                        onApply={rows => {
-                            setQuestions(current => applyReviewedExamContentAnalysis(current, rows));
-                        }}
-                    />
-
-                    <div style={{ marginBottom: '1.2rem' }}>
-                        <div className="create-action-row">
-                            <button
-                                className="btn btn-secondary"
-                                aria-label="정답 인식 마법사 열기"
-                                title="정답 인식 마법사 (답지 추출)"
-                                style={{ border: '1px dashed var(--primary)', color: 'var(--primary)', background: 'color-mix(in srgb, var(--primary) 5%, var(--surface))' }}
-                                onClick={() => setIsImportModalOpen(true)}
-                                disabled={!initialDefaultsReady}
-                            >
-                                <BrainCircuit size={17} />
-                                <span>정답 인식</span>
-                            </button>
-
-                            <button
-                                className="btn btn-secondary"
-                                aria-label={isDetectingLocation ? "PDF 문제 위치 찾는 중" : "PDF 문제 위치 자동 매칭"}
-                                title="PDF 문제 위치 자동 매칭"
-                                style={{ border: '1px solid #0f766e', color: '#0f766e', background: 'rgba(15, 118, 110, 0.06)' }}
-                                onClick={handleAutoDetectLocations}
-                                disabled={isDetectingLocation || !pdfFile}
-                            >
-                                {isDetectingLocation ? <Loader2 size={17} className="animate-spin" /> : <Crosshair size={17} />}
-                                <span>{isDetectingLocation ? "위치 찾는 중" : "PDF 위치 매칭"}</span>
-                            </button>
-                        </div>
-
-                        {pdfFile && <CsatImportPanel problem={pdfFile} answerKey={answerKeyPdf}
-                            disabled={!initialDefaultsReady || isDetectingLocation}
-                            onReady={result => setConfirmState({
-                                kind: "setup", title: result.title,
-                                body: `${result.pageCount}쪽 · ${result.questions.length}문항의 위치를 찾았습니다. ${answerKeyPdf ? `정답과 배점 ${result.total}점도 적용합니다.` : "정답과 배점은 직접 입력해야 합니다."} 현재 편집 중인 문제지와 문항 설정 전체(정답·태그·하위 질문 포함)를 교체할까요?`,
-                                apply: async () => {
-                                    if (problemPdfFileRef.current !== pdfFile || answerKeyPdfFileRef.current !== answerKeyPdf) return;
-                                    if (!await handleProblemPdfFile(result.file)) return;
-                                    setMappingWarning("");
-                                    setQuestionsCount(result.questions.length);
-                                    setQuestions(result.questions);
-                                    setDefaultChoices(5);
-                                    setTargetTotalScore(result.total);
-                                    setFastAnswer("");
-                                    setSelectedQuestionId(null);
-                                    setTitle(result.title);
-                                },
-                            })} />}
-                        {isDetectingLocation && (
-                            <div className="create-auto-detect-notice" role="status" aria-live="polite">
-                                <div>
-                                    <strong>PDF 위치를 찾는 중</strong>
-                                    <span>큰 문제지는 최대 90초까지 걸릴 수 있습니다.</span>
-                                </div>
-                                <button
-                                    type="button"
-                                    className="btn btn-secondary"
-                                    onClick={() => handleStopAutoDetectLocations()}
-                                >
-                                    중단
-                                </button>
-                            </div>
-                        )}
-
-                        <div id="create-region-calibration-anchor" style={{ marginBottom: '1rem', padding: '0.85rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--background)', scrollMarginTop: '96px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.65rem' }}>
-                                <div>
-                                    <div style={{ fontSize: '0.84rem', fontWeight: 900, color: 'var(--foreground)' }}>문항 영역 보정</div>
-                                    <div style={{ fontSize: '0.72rem', color: 'var(--muted)', marginTop: '2px', lineHeight: 1.45 }}>
-                                        필기 수집과 문항 DB용 영역입니다.
-                                    </div>
-                                </div>
-                                <span
-                                    className={`create-region-count-text ${designSummary.pdfRegionLinked === questionsCount ? 'is-ready' : 'needs-work'}`}
-                                >
-                                    {designSummary.pdfRegionLinked}/{questionsCount}
-                                </span>
-                            </div>
-
-                            {designSummary.passageGroupCount > 0 && (
-                                <div className="create-auto-detect-notice" role="status" style={{ marginBottom: '0.65rem' }}>
-                                    <div>
-                                        <strong>공통 지문 {designSummary.passageGroupCount}묶음 연결</strong>
-                                        <span>{designSummary.passageQuestionLinked}개 문항이 청록색 지문 영역을 함께 참조합니다.</span>
-                                    </div>
-                                </div>
-                            )}
-
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
-                                <button
-                                    type="button"
-                                    className="btn btn-secondary"
-                                    onClick={handleReinferQuestionRegions}
-                                    disabled={designSummary.pdfLinked === 0}
-                                    style={{ padding: '0.48rem 0.55rem', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
-                                    title="현재 찍힌 문항 위치를 기준으로 영역을 다시 계산합니다"
-                                >
-                                    <RefreshCw size={14} />
-                                    다시 계산
-                                </button>
-                                <button
-                                    type="button"
-                                    className="btn btn-secondary"
-                                    onClick={handleClearAllPdfRegions}
-                                    disabled={designSummary.pdfRegionLinked === 0}
-                                    style={{ padding: '0.48rem 0.55rem', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
-                                    title="문항 위치는 유지하고 추론된 영역만 지웁니다"
-                                >
-                                    <Unlink size={14} />
-                                    영역 초기화
-                                </button>
-                            </div>
-                        </div>
-
-                        <div className="create-section-label">
-                            <span className="step">2</span>정답 · 라벨 입력
-                            <span className="hint">{designSummary.answered}/{questionsCount} 정답</span>
-                        </div>
-                        <div style={{ marginBottom: '1rem' }}>
-                            <label htmlFor="create-fast-answers" style={{ display: 'block', marginBottom: '0.4rem', fontSize: '0.9rem', fontWeight: 600, color: 'var(--primary)' }}>
-                                빠른 정답 입력 (연속 입력)
-                            </label>
-                            {questions.length === 30 && <button type="button" className="btn btn-secondary"
-                                onClick={() => {
-                                    setQuestions(previous => previous.map(q => isCsatNumeric(q.number)
-                                        ? { ...q, answerType: "numeric" } : q));
-                                    setFastAnswer("");
-                                }}>수능 수학 16~22 · 29~30번 단답형 적용</button>}
-                            <input
-                                id="create-fast-answers"
-                                type="text"
-                                aria-label="빠른 정답 입력"
-                                aria-invalid={Boolean(fastAnswerError)}
-                                aria-describedby={`create-fast-answer-help${fastAnswerError ? ' create-fast-answer-error' : ''}`}
-                                placeholder={hasNumeric ? "문항별로 공백을 넣으세요" : defaultChoices === 4 ? "예: 3124..." : "예: 31251..."}
-                                value={fastAnswer}
-                                disabled={!initialDefaultsReady}
-                                onChange={handleFastAnswerChange}
-                                className="input-field code-entry-input"
-                                style={{ width: '100%', padding: '0.6rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--background)', fontSize: '1rem', letterSpacing: '2px' }}
-                            />
-                            <p id="create-fast-answer-help" style={{ fontSize: 'var(--type-caption)', color: 'var(--muted)', lineHeight: 1.5, marginTop: '0.4rem' }}>
-                                {hasNumeric ? "문항마다 공백 또는 쉼표로 구분하세요. 단답형은 1~999, 빈 문항은 0 또는 -입니다." : "1번부터 순서대로 바로 적용됩니다. 빈 문항은 0 또는 -를 넣으세요. 예: 12-45는 3번을 비웁니다. 공백·쉼표·줄바꿈도 사용할 수 있습니다."}
-                            </p>
-                            {fastAnswerError && <p id="create-fast-answer-error" role="alert" style={{ fontSize: 'var(--type-label)', color: 'var(--error)', lineHeight: 1.5, marginTop: '0.4rem' }}>{fastAnswerError}</p>}
-                            <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: '0.3rem' }}>
-                                {hasNumeric ? "1번부터 순서대로 바로 적용됩니다." : `1~${defaultChoices}의 숫자를 입력하면 문항 순서대로 정답이 즉시 반영됩니다.`}
-                            </div>
-                        </div>
-
-                        <div className="create-question-quick-card">
+                    {selectedQuestion ? (
+                        <section id="create-question-editor" className="create-question-quick-card"
+                            tabIndex={-1} aria-label={`${selectedQuestion.number}번 문항 빠른 세팅`}>
                             <div className="create-question-quick-header">
                                 <div>
-                                    <div className="create-question-quick-title">문항 빠른 세팅</div>
+                                    <h3 className="create-question-quick-title">{selectedQuestion.number}번 문항</h3>
                                     <div className="create-question-quick-subtitle">
-                                        {selectedQuestion
-                                            ? `${selectedQuestion.number}번 · ${selectedAnswerStatus} · ${selectedQuestion.label || selectedQuestion.tags?.concept || "라벨 없음"}`
-                                            : "OMR에서 문항을 선택하면 바로 답안과 라벨을 조정합니다."}
+                                        {selectedAnswerStatus} · {selectedQuestion.label || selectedQuestion.tags?.concept || "라벨 없음"}
                                     </div>
                                 </div>
-                                <span className="create-question-quick-badge">
-                                    {selectedQuestion ? `${selectedQuestion.number}번` : "미선택"}
-                                </span>
+                                <select aria-label="선택 문항 보기 수" className="input-field" value={selectedQuestion.answerType ?? selectedQuestionChoiceCount} onChange={event => changeSelectedChoices(event.target.value === "numeric" ? "numeric" : Number(event.target.value) as 4 | 5)}>
+                                    <option value={4}>4지선다</option><option value={5}>5지선다</option>
+                                    <option value="numeric">단답형 (1~999)</option>
+                                </select>
                             </div>
-
-                            {selectedQuestion ? (
-                                <div className="create-question-quick-body">
-                                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}>이 문항 답안 형식
-                                        <select aria-label="선택 문항 보기 수" className="input-field" value={selectedQuestion.answerType ?? selectedQuestionChoiceCount} onChange={event => changeSelectedChoices(event.target.value === "numeric" ? "numeric" : Number(event.target.value) as 4 | 5)}>
-                                            <option value={4}>4지선다</option><option value={5}>5지선다</option>
-                                            <option value="numeric">단답형 (1~999)</option>
-                                        </select>
-                                    </label>
-                                    <div className="create-question-quick-row" aria-label="선택 문항 정답">
-                                        <span>답안</span>
-                                        <div className="create-question-answer-buttons">
-                                            {selectedQuestion?.answerType === "numeric" ? <NumericAnswer number={selectedQuestion.number} value={selectedQuestion.answer} onChange={setAnswer} /> : Array.from({ length: selectedQuestionChoiceCount }, (_, i) => i + 1).map(num => (
-                                                <button
-                                                    key={num}
-                                                    type="button"
-                                                    className={selectedQuestion.answer === num ? "is-active" : ""}
-                                                    onClick={() => setAnswer(num)}
-                                                    aria-pressed={selectedQuestion.answer === num}
-                                                >
-                                                    {num}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-
-                                    <div className="create-question-quick-row" aria-label="선택 문항 배점">
-                                        <span>배점</span>
-                                        <div className="create-question-score-buttons">
-                                            {[2, 3, 4, 5].map(pts => (
-                                                <button
-                                                    key={pts}
-                                                    type="button"
-                                                    className={selectedQuestion.score === pts ? "is-active" : ""}
-                                                    onClick={() => setScore(pts)}
-                                                    aria-pressed={selectedQuestion.score === pts}
-                                                >
-                                                    {pts}
-                                                </button>
-                                            ))}
-                                            <input
-                                                type="number"
-                                                min="0"
-                                                step="0.5"
-                                                aria-label="선택 문항 직접 배점"
-                                                value={selectedQuestion.score || ""}
-                                                onChange={(e) => {
-                                                    const val = parseFloat(e.target.value);
-                                                    if (!Number.isNaN(val)) setScore(val);
-                                                }}
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div className="create-question-quick-row" aria-label="선택 문항 라벨">
-                                        <span>라벨</span>
-                                        <div className="create-question-label-buttons">
-                                            {knownLabelCandidates.slice(0, 8).map(candidate => (
-                                                <button
-                                                    key={candidate.label}
-                                                    type="button"
-                                                    className={selectedQuestion.label === candidate.label ? "is-active" : ""}
-                                                    onClick={() => toggleLabel(candidate.label)}
-                                                    aria-pressed={selectedQuestion.label === candidate.label}
-                                                    title={`${candidate.label} · ${labelCandidateSourceLabel(candidate.source)} 후보`}
-                                                >
-                                                    {candidate.label}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-                                </div>
-                            ) : (
-                                <div className="create-question-quick-empty">
-                                    우측 OMR 문항을 누르면 답안·배점·라벨을 여기서 바로 바꿀 수 있습니다.
-                                </div>
-                            )}
-                        </div>
-
-                        <div id="create-label-batch-anchor" className="create-label-batch-card" style={{ scrollMarginTop: '96px' }}>
-                            <div className="create-label-batch-header">
-                                <div>
-                                    <div className="create-label-batch-title">문항 라벨 일괄 적용</div>
-                                    <div className="create-label-batch-subtitle">
-                                        {labelBatch.start}~{labelBatch.end}번 · {designSummary.conceptTagged}/{questionsCount} 라벨
-                                    </div>
-                                </div>
-                                <span className="create-label-batch-count">{knownLabels.length}개 후보</span>
-                            </div>
-
-                            <div className="create-label-memory-strip" aria-label="최근 라벨 기억 상태">
-                                <span>{labelSettingsScopeLabel} · 최근 {labelSettings.recentLabels.length}개</span>
-                                <div className="create-label-memory-actions">
-                                    <button type="button" onClick={rememberCurrentLabelSetup} title="현재 라벨 구성을 다음에도 사용">
-                                        <Save size={13} />
-                                        기억
-                                    </button>
-                                    {labelSettings.hiddenLabels.length > 0 && (
-                                        <button type="button" onClick={restoreHiddenLabelPresets} title="숨긴 라벨 후보 복구">
-                                            <RotateCcw size={13} />
-                                            복구
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-
-                            <div className="create-label-batch-range">
-                                <label>
-                                    시작
-                                    <input
-                                        type="number"
-                                        min={1}
-                                        max={questionsCount}
-                                        value={labelBatch.start}
-                                        onChange={(e) => setLabelBatchRange(parseInt(e.target.value, 10), labelBatch.end)}
-                                    />
-                                </label>
-                                <label>
-                                    끝
-                                    <input
-                                        type="number"
-                                        min={1}
-                                        max={questionsCount}
-                                        value={labelBatch.end}
-                                        onChange={(e) => setLabelBatchRange(labelBatch.start, parseInt(e.target.value, 10))}
-                                    />
-                                </label>
-                            </div>
-
-                            <input
-                                type="text"
-                                value={labelBatch.label}
-                                onChange={(e) => setLabelBatch(prev => ({ ...prev, label: e.target.value }))}
-                                placeholder="유형/라벨 예: 독해, 어법, 빈칸"
-                                className="input-field create-label-batch-input"
-                            />
-
-                            <div className="create-label-batch-presets" aria-label="라벨 후보">
-                                {knownLabelCandidates.map((candidate: QuestionLabelCandidate) => (
-                                    <span
-                                        key={candidate.label}
-                                        className={`create-label-candidate-chip is-${candidate.source} ${candidate.source === "current" ? "has-no-hide" : ""}`}
-                                    >
-                                        <button
-                                            type="button"
-                                            className={`create-label-candidate-main ${labelBatch.label === candidate.label ? "is-active" : ""}`}
-                                            onClick={() => setLabelBatch(prev => ({ ...prev, label: candidate.label }))}
-                                            title={`${candidate.label} · ${labelCandidateSourceLabel(candidate.source)} 후보`}
-                                        >
-                                            <span>{candidate.label}</span>
-                                            <small>{labelCandidateSourceLabel(candidate.source)}</small>
-                                        </button>
-                                        {candidate.source !== "current" && (
+                            <div className="create-question-quick-body">
+                                <div className="create-question-quick-row" aria-label="선택 문항 정답">
+                                    <span>답안</span>
+                                    <div className="create-question-answer-buttons">
+                                        {selectedQuestion?.answerType === "numeric" ? <NumericAnswer number={selectedQuestion.number} value={selectedQuestion.answer} onChange={setAnswer} /> : Array.from({ length: selectedQuestionChoiceCount }, (_, i) => i + 1).map(num => (
                                             <button
+                                                key={num}
                                                 type="button"
-                                                className="create-label-candidate-hide"
-                                                onClick={() => hideLabelPreset(candidate.label)}
-                                                aria-label={`${candidate.label} 후보 숨김`}
-                                                title={`${candidate.label} 후보 숨김`}
+                                                className={selectedQuestion.answer === num ? "is-active" : ""}
+                                                onClick={() => setAnswer(num)}
+                                                aria-pressed={selectedQuestion.answer === num}
                                             >
-                                                <X size={12} />
+                                                {num}
                                             </button>
-                                        )}
-                                    </span>
-                                ))}
-                            </div>
-
-                            <div className="create-label-batch-grid">
-                                <datalist id="create-label-unit-options">
-                                    {recentUnitOptions.map(unit => (
-                                        <option key={unit} value={unit} />
-                                    ))}
-                                </datalist>
-                                <datalist id="create-label-concept-options">
-                                    {recentConceptOptions.map(concept => (
-                                        <option key={concept} value={concept} />
-                                    ))}
-                                </datalist>
-                                <input
-                                    type="text"
-                                    value={labelBatch.unit}
-                                    onChange={(e) => setLabelBatch(prev => ({ ...prev, unit: e.target.value }))}
-                                    placeholder="단원"
-                                    className="input-field"
-                                    list={recentUnitOptions.length > 0 ? "create-label-unit-options" : undefined}
-                                />
-                                <input
-                                    type="text"
-                                    value={labelBatch.concept}
-                                    onChange={(e) => setLabelBatch(prev => ({ ...prev, concept: e.target.value }))}
-                                    placeholder="세부 개념"
-                                    className="input-field"
-                                    list={recentConceptOptions.length > 0 ? "create-label-concept-options" : undefined}
-                                />
-                            </div>
-
-                            <div className="create-label-batch-difficulty" aria-label="난이도 일괄 설정">
-                                {DIFFICULTY_OPTIONS.map(option => (
-                                    <button
-                                        key={option.value}
-                                        type="button"
-                                        className={labelBatch.difficulty === option.value ? "is-active" : ""}
-                                        onClick={() => setLabelBatch(prev => ({
-                                            ...prev,
-                                            difficulty: prev.difficulty === option.value ? "" : option.value,
-                                        }))}
-                                        style={{ '--label-tone': option.tone } as React.CSSProperties}
-                                    >
-                                        {option.label}
-                                    </button>
-                                ))}
-                            </div>
-
-                            <div className="create-label-batch-actions">
-                                <button type="button" className="btn btn-secondary" onClick={setSelectedQuestionAsLabelRange}>
-                                    선택 기준
-                                </button>
-                                <button type="button" className="btn btn-secondary" onClick={() => setLabelBatchRange(1, questionsCount)}>
-                                    전체
-                                </button>
-                                <button type="button" className="btn btn-secondary" onClick={() => applyBatchLabels(true)}>
-                                    빈 라벨 채우기
-                                </button>
-                                <button type="button" className="btn btn-primary" onClick={() => applyBatchLabels(false)}>
-                                    범위 적용
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Selected Question Detail Editor */}
-                    <div style={{ marginBottom: '1.5rem', padding: '1rem', background: 'rgba(99, 102, 241, 0.05)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
-                        <h3 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--primary)' }}>
-                            {selectedQuestionId ? `문항 #${selectedQuestionId} 편집` : '문항을 선택하세요'}
-                        </h3>
-
-                        {selectedQuestionId ? (
-                            <div className="animate-fade-in">
-                                {/* Answer Setting */}
-                                <div style={{ marginBottom: '1rem' }}>
-                                    <label style={{ display: 'block', marginBottom: '0.3rem', fontSize: '0.85rem' }}>정답 설정</label>
-                                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                        {selectedQuestion?.answerType === "numeric" ? <NumericAnswer number={selectedQuestion.number} value={selectedQuestion.answer} onChange={setAnswer} /> : Array.from({ length: selectedQuestionChoiceCount }, (_, i) => i + 1).map(num => {
-                                            const currentQ = questions.find(q => q.id === selectedQuestionId);
-                                            const isSelected = currentQ?.answer === num;
-                                            return (
-                                                <button
-                                                    key={num}
-                                                    onClick={() => setAnswer(num)}
-                                                    style={{
-                                                        width: '30px', height: '30px',
-                                                        borderRadius: '50%',
-                                                        border: isSelected ? 'none' : '1px solid var(--border)',
-                                                        background: isSelected ? 'var(--primary)' : 'var(--surface)',
-                                                        color: isSelected ? 'white' : 'var(--foreground)',
-                                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                        fontSize: '0.85rem', fontWeight: 700,
-                                                        transition: 'all 0.2s',
-                                                        cursor: 'pointer',
-                                                        flexShrink: 0,
-                                                    }}
-                                                >
-                                                    {num}
-                                                </button>
-                                            );
-                                        })}
+                                        ))}
                                     </div>
                                 </div>
 
-                                {/* Score Setting */}
-                                <div style={{ marginBottom: '1rem' }}>
-                                    <label style={{ display: 'block', marginBottom: '0.3rem', fontSize: '0.85rem' }}>배점 (점수)</label>
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
-                                        {[2, 3, 4, 5].map(pts => {
-                                            const currentQ = questions.find(q => q.id === selectedQuestionId);
-                                            const isSelected = currentQ?.score === pts;
-                                            return (
-                                                <button
-                                                    key={pts}
-                                                    onClick={() => setScore(pts)}
-                                                    style={{
-                                                        padding: '4px 10px',
-                                                        borderRadius: '12px',
-                                                        border: isSelected ? '1px solid var(--primary)' : '1px solid var(--border)',
-                                                        background: isSelected ? 'rgba(99, 102, 241, 0.1)' : 'var(--surface)',
-                                                        color: isSelected ? 'var(--primary)' : 'var(--muted)',
-                                                        fontSize: '0.8rem', fontWeight: 700,
-                                                        transition: 'all 0.2s',
-                                                        cursor: 'pointer',
-                                                        whiteSpace: 'nowrap',
-                                                        flexShrink: 0,
-                                                    }}
-                                                >
-                                                    {pts}점
-                                                </button>
-                                            );
-                                        })}
+                                <div className="create-question-quick-row" aria-label="선택 문항 배점">
+                                    <span>배점</span>
+                                    <div className="create-question-score-buttons">
+                                        {[2, 3, 4, 5].map(pts => (
+                                            <button
+                                                key={pts}
+                                                type="button"
+                                                className={selectedQuestion.score === pts ? "is-active" : ""}
+                                                onClick={() => setScore(pts)}
+                                                aria-pressed={selectedQuestion.score === pts}
+                                            >
+                                                {pts}
+                                            </button>
+                                        ))}
                                         <input
                                             type="number"
-                                            placeholder="직접"
-                                            value={questions.find(q => q.id === selectedQuestionId)?.score || ''}
-                                            onChange={(e) => {
-                                                const val = parseFloat(e.target.value);
-                                                if (!isNaN(val)) setScore(val);
-                                            }}
-                                            style={{ width: '60px', minWidth: '55px', padding: '4px 6px', fontSize: '0.8rem', border: '1px solid var(--border)', borderRadius: '12px', background: 'var(--surface)', color: 'var(--foreground)' }}
                                             min="0"
                                             step="0.5"
+                                            aria-label="선택 문항 직접 배점"
+                                            value={selectedQuestion.score || ""}
+                                            onChange={(e) => {
+                                                const val = parseFloat(e.target.value);
+                                                if (!Number.isNaN(val)) setScore(val);
+                                            }}
                                         />
                                     </div>
                                 </div>
 
-                                {/* Label Setting */}
-                                <div style={{ marginBottom: '1rem' }}>
-                                    <label style={{ display: 'block', marginBottom: '0.3rem', fontSize: '0.85rem' }}>라벨 (클릭하여 선택)</label>
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                                        {knownLabels.map(tag => {
-                                            const currentQ = questions.find(q => q.id === selectedQuestionId);
-                                            const isActive = currentQ?.label === tag;
-                                            return (
-                                                <button
-                                                    key={tag}
-                                                    onClick={() => toggleLabel(tag)}
-                                                    style={{
-                                                        fontSize: '0.8rem', padding: '4px 10px', borderRadius: '12px',
-                                                        border: isActive ? '1px solid var(--primary)' : '1px solid var(--border)',
-                                                        background: isActive ? 'rgba(99, 102, 241, 0.1)' : 'var(--surface)',
-                                                        color: isActive ? 'var(--primary)' : 'var(--muted)',
-                                                        cursor: 'pointer',
-                                                        transition: 'all 0.2s',
-                                                        whiteSpace: 'nowrap',
-                                                    }}
-                                                >
-                                                    {tag}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                    <div style={{ display: 'flex', gap: '0.3rem' }}>
-                                        <input
-                                            type="text"
-                                            placeholder="+ 직접 입력"
-                                            value={customLabel}
-                                            onChange={(e) => setCustomLabel(e.target.value)}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter' && customLabel.trim()) {
-                                                    toggleLabel(customLabel.trim());
-                                                    setCustomLabel("");
-                                                }
-                                            }}
-                                            className="input-field"
-                                            style={{ flex: 1, padding: '0.3rem 0.6rem', fontSize: '0.8rem', border: '1px solid var(--border)', borderRadius: '4px' }}
-                                        />
-                                        <button
-                                            className="btn btn-secondary"
-                                            style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
-                                            onClick={() => {
-                                                if (customLabel.trim()) {
-                                                    toggleLabel(customLabel.trim());
-                                                    setCustomLabel("");
-                                                }
-                                            }}
-                                        >
-                                            추가
-                                        </button>
+                                <div className="create-question-quick-row" aria-label="선택 문항 라벨">
+                                    <span>라벨</span>
+                                    <div className="create-question-label-buttons">
+                                        {knownLabelCandidates.map((candidate, index) => (
+                                            <button
+                                                key={candidate.label}
+                                                hidden={!showAllLabels && index >= 5 && selectedQuestion.label !== candidate.label}
+                                                type="button"
+                                                className={selectedQuestion.label === candidate.label ? "is-active" : ""}
+                                                onClick={() => toggleLabel(candidate.label)}
+                                                aria-pressed={selectedQuestion.label === candidate.label}
+                                                title={`${candidate.label} · ${labelCandidateSourceLabel(candidate.source)} 후보`}
+                                            >
+                                                {candidate.label}
+                                            </button>
+                                        ))}
+                                        {knownLabelCandidates.some((candidate, index) => index >= 5 && candidate.label !== selectedQuestion.label) && (
+                                            <button type="button" aria-expanded={showAllLabels}
+                                                onClick={() => setShowAllLabels(open => !open)}>
+                                                {showAllLabels ? "접기" : "더보기"}
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
-
+                                <div style={{ display: 'flex', gap: '0.3rem' }}>
+                                    <input
+                                        type="text"
+                                        aria-label="직접 입력할 라벨"
+                                        placeholder="+ 직접 입력"
+                                        value={customLabel}
+                                        onChange={(e) => setCustomLabel(e.target.value)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter' && customLabel.trim()) {
+                                                toggleLabel(customLabel.trim());
+                                                setCustomLabel("");
+                                            }
+                                        }}
+                                        className="input-field"
+                                        style={{ flex: 1, padding: '0.3rem 0.6rem', fontSize: '0.8rem', border: '1px solid var(--border)', borderRadius: '4px' }}
+                                    />
+                                    <button
+                                        className="btn btn-secondary"
+                                        style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+                                        onClick={() => {
+                                            if (customLabel.trim()) {
+                                                toggleLabel(customLabel.trim());
+                                                setCustomLabel("");
+                                            }
+                                        }}
+                                    >
+                                        추가
+                                    </button>
+                                </div>
+                            </div>
+                            <div className="create-question-more">
                                 {/* Student thought-process prompts */}
-                                <div style={{ marginBottom: '1rem', padding: '0.85rem', background: 'var(--background)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
+                                <div>
                                     <button
                                         type="button"
                                         aria-expanded={isSubQuestionOpen}
@@ -4377,7 +3952,7 @@ function CreateOMRPageInner() {
                                     >
                                         <div>
                                             <div style={{ fontSize: '0.85rem', fontWeight: 900 }}>고급 문항 구성</div>
-                                            <div style={{ fontSize: '0.85rem', color: 'var(--muted)', marginTop: 2 }}>객관식 답안 아래에 사고 확인 질문을 붙입니다.</div>
+                                            <div style={{ fontSize: '0.85rem', color: 'var(--muted)', marginTop: 2 }}>풀이 근거를 묻는 질문을 추가합니다.</div>
                                         </div>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                                             {!advancedQuestionDesignEnabled ? (
@@ -4468,7 +4043,7 @@ function CreateOMRPageInner() {
                                 </div>
 
                                 {/* Advanced Design Metadata */}
-                                <div style={{ marginBottom: '1rem', padding: '0.85rem', background: 'var(--background)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
+                                <div>
                                     <button
                                         type="button"
                                         aria-expanded={isAdvancedDesignOpen}
@@ -4690,7 +4265,7 @@ function CreateOMRPageInner() {
                                         </div>
                                     ) : null}
                                 </div>
-                                <div style={{ marginBottom: '1rem', padding: '0.85rem', background: 'var(--background)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
+                                <div>
                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.65rem' }}>
                                         <div>
                                             <div style={{ fontSize: '0.85rem', fontWeight: 900, color: 'var(--foreground)' }}>PDF 문항 연결</div>
@@ -4759,12 +4334,351 @@ function CreateOMRPageInner() {
                                     </div>
                                 </div>
                             </div>
-                        ) : (
-                            <p style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>
-                                우측 미리보기에서 문항을 클릭하면 상세 편집 및 PDF 연결이 가능합니다.
-                            </p>
+                        </section>
+                    ) : (
+                        <p className="create-editor-hint">미리보기에서 문항 번호를 누르면 정답·배점·라벨을 수정할 수 있습니다.</p>
+                    )}
+
+                    <details id="create-label-batch-anchor" className="create-label-batch-card create-setup-fold">
+                        <summary>
+                            <span>문항 라벨 일괄 적용</span>
+                            <small>{labelBatch.start}~{labelBatch.end}번 · {designSummary.conceptTagged}/{questionsCount} 라벨</small>
+                            <ChevronDown size={16} aria-hidden="true" />
+                        </summary>
+                        <div className="create-label-batch-content">
+                            <span className="create-label-batch-count">{knownLabels.length}개 후보</span>
+                            <div className="create-label-memory-strip" aria-label="최근 라벨 기억 상태">
+                                <span>{labelSettingsScopeLabel} · 최근 {labelSettings.recentLabels.length}개</span>
+                                <div className="create-label-memory-actions">
+                                    <button type="button" onClick={rememberCurrentLabelSetup} title="현재 라벨 구성을 다음에도 사용">
+                                        <Save size={13} />
+                                        기억
+                                    </button>
+                                    {labelSettings.hiddenLabels.length > 0 && (
+                                        <button type="button" onClick={restoreHiddenLabelPresets} title="숨긴 라벨 후보 복구">
+                                            <RotateCcw size={13} />
+                                            복구
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="create-label-batch-range">
+                                <label>
+                                    시작
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={questionsCount}
+                                        value={labelBatch.start}
+                                        onChange={(e) => setLabelBatchRange(parseInt(e.target.value, 10), labelBatch.end)}
+                                    />
+                                </label>
+                                <label>
+                                    끝
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={questionsCount}
+                                        value={labelBatch.end}
+                                        onChange={(e) => setLabelBatchRange(labelBatch.start, parseInt(e.target.value, 10))}
+                                    />
+                                </label>
+                            </div>
+
+                            <input
+                                type="text"
+                                value={labelBatch.label}
+                                onChange={(e) => setLabelBatch(prev => ({ ...prev, label: e.target.value }))}
+                                placeholder="유형/라벨 예: 독해, 어법, 빈칸"
+                                className="input-field create-label-batch-input"
+                            />
+
+                            <div className="create-label-batch-presets" aria-label="라벨 후보">
+                                {knownLabelCandidates.map((candidate: QuestionLabelCandidate) => (
+                                    <span
+                                        key={candidate.label}
+                                        className={`create-label-candidate-chip is-${candidate.source} ${candidate.source === "current" ? "has-no-hide" : ""}`}
+                                    >
+                                        <button
+                                            type="button"
+                                            className={`create-label-candidate-main ${labelBatch.label === candidate.label ? "is-active" : ""}`}
+                                            onClick={() => setLabelBatch(prev => ({ ...prev, label: candidate.label }))}
+                                            title={`${candidate.label} · ${labelCandidateSourceLabel(candidate.source)} 후보`}
+                                        >
+                                            <span>{candidate.label}</span>
+                                            <small>{labelCandidateSourceLabel(candidate.source)}</small>
+                                        </button>
+                                        {candidate.source !== "current" && (
+                                            <button
+                                                type="button"
+                                                className="create-label-candidate-hide"
+                                                onClick={() => hideLabelPreset(candidate.label)}
+                                                aria-label={`${candidate.label} 후보 숨김`}
+                                                title={`${candidate.label} 후보 숨김`}
+                                            >
+                                                <X size={12} />
+                                            </button>
+                                        )}
+                                    </span>
+                                ))}
+                            </div>
+
+                            <div className="create-label-batch-grid">
+                                <datalist id="create-label-unit-options">
+                                    {recentUnitOptions.map(unit => (
+                                        <option key={unit} value={unit} />
+                                    ))}
+                                </datalist>
+                                <datalist id="create-label-concept-options">
+                                    {recentConceptOptions.map(concept => (
+                                        <option key={concept} value={concept} />
+                                    ))}
+                                </datalist>
+                                <input
+                                    type="text"
+                                    value={labelBatch.unit}
+                                    onChange={(e) => setLabelBatch(prev => ({ ...prev, unit: e.target.value }))}
+                                    placeholder="단원"
+                                    className="input-field"
+                                    list={recentUnitOptions.length > 0 ? "create-label-unit-options" : undefined}
+                                />
+                                <input
+                                    type="text"
+                                    value={labelBatch.concept}
+                                    onChange={(e) => setLabelBatch(prev => ({ ...prev, concept: e.target.value }))}
+                                    placeholder="세부 개념"
+                                    className="input-field"
+                                    list={recentConceptOptions.length > 0 ? "create-label-concept-options" : undefined}
+                                />
+                            </div>
+
+                            <div className="create-label-batch-difficulty" aria-label="난이도 일괄 설정">
+                                {DIFFICULTY_OPTIONS.map(option => (
+                                    <button
+                                        key={option.value}
+                                        type="button"
+                                        className={labelBatch.difficulty === option.value ? "is-active" : ""}
+                                        onClick={() => setLabelBatch(prev => ({
+                                            ...prev,
+                                            difficulty: prev.difficulty === option.value ? "" : option.value,
+                                        }))}
+                                        style={{ '--label-tone': option.tone } as React.CSSProperties}
+                                    >
+                                        {option.label}
+                                    </button>
+                                ))}
+                            </div>
+
+                            <div className="create-label-batch-actions">
+                                <button type="button" className="btn btn-secondary" onClick={setSelectedQuestionAsLabelRange}>
+                                    선택 기준
+                                </button>
+                                <button type="button" className="btn btn-secondary" onClick={() => setLabelBatchRange(1, questionsCount)}>
+                                    전체
+                                </button>
+                                <button type="button" className="btn btn-secondary" onClick={() => applyBatchLabels(true)}>
+                                    빈 라벨 채우기
+                                </button>
+                                <button type="button" className="btn btn-primary" onClick={() => applyBatchLabels(false)}>
+                                    범위 적용
+                                </button>
+                            </div>
+                        </div>
+                    </details>
+
+                    <ExamSetupPanel key={editorDraftSlot}
+                        totalScore={questions.reduce((sum, question) => sum + (question.score || 0), 0)}
+                        targetTotalScore={targetTotalScore} onTargetTotalScore={setTargetTotalScore}
+                        pdfPageRange={pdfPageRange} onPdfPageRange={value => { setPdfPageRange(value); setMappingWarning(""); }}
+                        mappingWarning={mappingWarning} mappingBusy={isDetectingLocation}
+                        onPreset={requestSetupPreset} onMixedPoints={requestMixedPoints}
+                    />
+
+                    <ExamContentAnalysisPanel
+                        file={pdfFile}
+                        questions={questions}
+                        enabled={hasPlanEntitlement(currentPlan, 'advancedAnalytics')}
+                        onDiscardDraftAnalysis={() => setQuestions(current => discardDraftExamContentAnalysis(current))}
+                        onApply={rows => {
+                            setQuestions(current => applyReviewedExamContentAnalysis(current, rows));
+                        }}
+                    />
+
+                    <div>
+                        {pdfFile && <CsatImportPanel problem={pdfFile} answerKey={answerKeyPdf}
+                            disabled={!initialDefaultsReady || isDetectingLocation}
+                            onReady={result => setConfirmState({
+                                kind: "setup", title: result.title,
+                                body: `${result.pageCount}쪽 · ${result.questions.length}문항의 위치를 찾았습니다. ${answerKeyPdf ? `정답과 배점 ${result.total}점도 적용합니다.` : "정답과 배점은 직접 입력해야 합니다."} 현재 편집 중인 문제지와 문항 설정 전체(정답·태그·하위 질문 포함)를 교체할까요?`,
+                                apply: async () => {
+                                    if (problemPdfFileRef.current !== pdfFile || answerKeyPdfFileRef.current !== answerKeyPdf) return;
+                                    if (!await handleProblemPdfFile(result.file)) return;
+                                    setMappingWarning("");
+                                    setQuestionsCount(result.questions.length);
+                                    setQuestions(result.questions);
+                                    setDefaultChoices(5);
+                                    setTargetTotalScore(result.total);
+                                    setFastAnswer("");
+                                    setSelectedQuestionId(null);
+                                    setTitle(result.title);
+                                },
+                            })} />}
+                        {isDetectingLocation && (
+                            <div className="create-auto-detect-notice" role="status" aria-live="polite">
+                                <div>
+                                    <strong>PDF 위치를 찾는 중</strong>
+                                    <span>큰 문제지는 최대 90초까지 걸릴 수 있습니다.</span>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    onClick={() => handleStopAutoDetectLocations()}
+                                >
+                                    중단
+                                </button>
+                            </div>
                         )}
+
+                        <details className="create-setup-fold">
+                            <summary>
+                                <span>문항 영역 보정</span>
+                                <small>{designSummary.pdfRegionLinked}/{questionsCount} 연결</small>
+                                <ChevronDown size={16} aria-hidden="true" />
+                            </summary>
+                            <div id="create-region-calibration-anchor" style={{ marginBottom: '1rem', padding: '0.85rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--background)', scrollMarginTop: '96px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.65rem' }}>
+                                    <div>
+                                        <div style={{ fontSize: '0.72rem', color: 'var(--muted)', marginTop: '2px', lineHeight: 1.45 }}>
+                                            필기 수집과 문항 DB용 영역입니다.
+                                        </div>
+                                    </div>
+                                    <span
+                                        className={`create-region-count-text ${designSummary.pdfRegionLinked === questionsCount ? 'is-ready' : 'needs-work'}`}
+                                    >
+                                        {designSummary.pdfRegionLinked}/{questionsCount}
+                                    </span>
+                                </div>
+
+                                {designSummary.passageGroupCount > 0 && (
+                                    <div className="create-auto-detect-notice" role="status" style={{ marginBottom: '0.65rem' }}>
+                                        <div>
+                                            <strong>공통 지문 {designSummary.passageGroupCount}묶음 연결</strong>
+                                            <span>{designSummary.passageQuestionLinked}개 문항이 청록색 지문 영역을 함께 참조합니다.</span>
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
+                                    <button
+                                        type="button"
+                                        className="btn btn-secondary"
+                                        onClick={handleReinferQuestionRegions}
+                                        disabled={designSummary.pdfLinked === 0}
+                                        style={{ padding: '0.48rem 0.55rem', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
+                                        title="현재 찍힌 문항 위치를 기준으로 영역을 다시 계산합니다"
+                                    >
+                                        <RefreshCw size={14} />
+                                        다시 계산
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-secondary"
+                                        onClick={handleClearAllPdfRegions}
+                                        disabled={designSummary.pdfRegionLinked === 0}
+                                        style={{ padding: '0.48rem 0.55rem', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
+                                        title="문항 위치는 유지하고 추론된 영역만 지웁니다"
+                                    >
+                                        <Unlink size={14} />
+                                        영역 초기화
+                                    </button>
+                                </div>
+                            </div>
+                        </details>
                     </div>
+
+                    <details className="create-setup-fold" id="create-design-review">
+                        <summary>
+                            <span>설계 체크</span>
+                            <small>{validationSummary.errors.length} 오류 · {validationSummary.warnings.length} 경고</small>
+                            <ChevronDown size={16} aria-hidden="true" />
+                        </summary>
+                        {!hasValidationIssues && <p className="create-editor-hint">{serviceReadiness.detail}</p>}
+                        {hasValidationIssues && <div className="create-design-check-compact" role="status" aria-label="시험 설계 확인 필요">
+                            <div className="create-design-metrics-mini">
+                                {[
+                                    { label: '개념', value: `${designSummary.conceptTagged}/${questionsCount}`, anchor: 'create-label-batch-anchor', hint: '라벨 일괄 적용으로 이동' },
+                                    { label: 'PDF', value: `${designSummary.pdfLinked}/${questionsCount}`, anchor: 'create-region-calibration-anchor', hint: '문항 영역 보정으로 이동' },
+                                    { label: '필기', value: `${designSummary.pdfRegionLinked}/${questionsCount}`, anchor: 'create-region-calibration-anchor', hint: '문항 영역 보정으로 이동' },
+                                    { label: '지문', value: `${designSummary.passageGroupCount}묶음`, anchor: 'create-region-calibration-anchor', hint: '공통 지문 연결 영역 확인' },
+                                ].map(item => (
+                                    <button
+                                        key={item.label}
+                                        type="button"
+                                        className="create-design-metric-mini"
+                                        onClick={() => scrollSettingsToAnchor(item.anchor)}
+                                        title={item.hint}
+                                        aria-label={`${item.label} ${item.value} · ${item.hint}`}
+                                    >
+                                        <span>{item.label}</span>
+                                        <strong>{item.value}</strong>
+                                    </button>
+                                ))}
+                            </div>
+
+                            <div
+                                className="create-readiness-line"
+                                style={{
+                                    '--readiness-color': serviceReadinessTone.color,
+                                    '--readiness-accent': serviceReadinessTone.accent,
+                                    '--readiness-bg': serviceReadinessTone.background,
+                                    '--readiness-border': serviceReadinessTone.border,
+                                } as CSSProperties}
+                                title={serviceReadiness.detail}
+                            >
+                                <span className="create-readiness-dot" />
+                                <strong>운영 점검</strong>
+                                <span>{serviceReadiness.label}</span>
+                                <em>{serviceReadiness.detail}</em>
+                            </div>
+
+                            <div className="create-readiness-mini-list">
+                                {compactReadinessItems.map(item => {
+                                    const tone = readinessTone(item.status);
+                                    return (
+                                        <div
+                                            key={item.key}
+                                            className="create-readiness-mini-item"
+                                            title={item.message}
+                                            style={{
+                                                '--readiness-item-color': tone.accent,
+                                            } as CSSProperties}
+                                        >
+                                            <span>{item.label}</span>
+                                            <strong>{item.value}</strong>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+
+                            {designSummary.totalExpectedMin > 0 && (
+                                <div className="create-design-check-note">
+                                    예상 풀이시간 약 {designSummary.totalExpectedMin}분
+                                </div>
+                            )}
+
+                            <div
+                                className={`create-validation-line ${hasValidationIssues ? 'needs-work' : 'is-ready'}`}
+                                title={validationTooltip}
+                            >
+                                <div>
+                                    <strong>{validationSummary.warnings.length > 0 ? '경고 확인' : validationSummary.isPublishable ? '배포 가능' : '수정 필요'}</strong>
+                                    <span>{validationSummary.errors.length} 오류 · {validationSummary.warnings.length} 경고</span>
+                                </div>
+                            </div>
+                        </div>}
+
+                    </details>
 
                     <div style={{ marginBottom: '1.5rem' }}>
                         <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem', fontWeight: 500 }}>레이아웃</label>
@@ -5016,6 +4930,7 @@ function CreateOMRPageInner() {
                                 mode="editor"
                                 selectedQuestionId={selectedQuestionId}
                                 onQuestionClick={setSelectedQuestionId}
+                                onQuestionEdit={editFromPreview}
                                 onAnswerClick={handleOMRAnswerClick}
                                 columns={columns}
                                 numberingLayout="vertical"

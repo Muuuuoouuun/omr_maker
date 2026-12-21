@@ -659,6 +659,12 @@ test.describe("Teacher phone and tablet app surfaces", () => {
         const firstQuestionEdit = page.getByRole("button", { name: "문제 1번 편집" });
         await expectTouchTarget(firstQuestionEdit);
         await firstQuestionEdit.press("Enter");
+        const editor = page.getByRole("region", { name: "1번 문항 빠른 세팅" });
+        await expect(editor).toBeFocused();
+        if ((await workspaceTabs.count()) > 0) {
+            await expect(workspaceTabs.getByRole("tab", { name: /설정/ })).toHaveAttribute("aria-selected", "true");
+            await workspaceTabs.getByRole("tab", { name: /미리보기/ }).click();
+        }
         await expect(firstQuestionEdit).toHaveAttribute("aria-pressed", "true");
 
         if ((await workspaceTabs.count()) > 0) {
