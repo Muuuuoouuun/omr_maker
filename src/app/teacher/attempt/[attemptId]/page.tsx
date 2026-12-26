@@ -793,7 +793,8 @@ export default function TeacherAttemptPage() {
     };
 
     const saveFeedback = async (returnAfterSave = false) => {
-        if (!attempt || demoAttemptId === attempt.id) return;
+        if (!attempt) return;
+        if (demoAttemptId === attempt.id) return;
         if (feedbackSaving || pendingNotes.length || feedbackLoadFailed || feedback?.status !== "draft"
             || attempt.guestId || attempt.studentId?.startsWith("guest:")) return;
         const targetAttemptId = attempt.id;
