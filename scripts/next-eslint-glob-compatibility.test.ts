@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import { ESLint } from "eslint";
 import nextVitals from "eslint-config-next/core-web-vitals";
 
@@ -45,7 +45,7 @@ describe("Next ESLint's limited glob dependency replacement", () => {
     it("keeps the default single-app root and directory-only wildcard semantics", () => {
         const root = fixture();
         expect(getRootDirs({ cwd: root, settings: {} })).toEqual([root]);
-        expect(getRootDirs({ cwd: root, settings: { next: { rootDir: `${root}/apps/*` } } }).sort())
+        expect(getRootDirs({ cwd: root, settings: { next: { rootDir: `${root}/apps/*` } } }).map((path: string) => normalize(path)).sort())
             .toEqual([join(root, "apps", "alpha"), join(root, "apps", "beta")]);
     });
 
@@ -53,9 +53,9 @@ describe("Next ESLint's limited glob dependency replacement", () => {
         const root = fixture();
         const expected = [join(root, "apps", "alpha"), join(root, "apps", "beta")];
         for (const pattern of ["{alpha,beta}", "@(alpha|beta)"]) {
-            expect(getRootDirs({ cwd: root, settings: { next: { rootDir: `${root}/apps/${pattern}` } } }).sort()).toEqual(expected);
+            expect(getRootDirs({ cwd: root, settings: { next: { rootDir: `${root}/apps/${pattern}` } } }).map((path: string) => normalize(path)).sort()).toEqual(expected);
         }
-        expect(getRootDirs({ cwd: root, settings: { next: { rootDir: [expected[0], expected[1], `${root}/missing/*`] } } }).sort()).toEqual(expected);
+        expect(getRootDirs({ cwd: root, settings: { next: { rootDir: [expected[0], expected[1], `${root}/missing/*`] } } }).map((path: string) => normalize(path)).sort()).toEqual(expected);
         expect(getRootDirs({ cwd: root, settings: { next: { rootDir: `${root}/missing/*` } } })).toEqual([]);
     });
 

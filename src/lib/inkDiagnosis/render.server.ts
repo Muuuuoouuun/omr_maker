@@ -1,7 +1,7 @@
 import "next/dist/compiled/server-only";
 
 import { createCanvas, type SKRSContext2D } from "@napi-rs/canvas";
-import { join, sep } from "node:path";
+import { join } from "node:path";
 import type { QuestionPdfRegion } from "@/types/omr";
 import type { InkEvidence } from "./types";
 import { MAX_PROBLEM_PDF_BYTES } from "./limits";
@@ -144,8 +144,9 @@ async function renderProblemPdf(
     const task = pdf.getDocument({
         data: new Uint8Array(bytes),
         useWorkerFetch: false, enableXfa: false, useWasm: false, useSystemFonts: false, disableFontFace: true,
-        cMapUrl: join(dir, "cmaps") + sep, cMapPacked: true,
-        standardFontDataUrl: join(dir, "standard_fonts") + sep,
+        // PDF.js requires a literal trailing slash, including on Windows.
+        cMapUrl: join(dir, "cmaps") + "/", cMapPacked: true,
+        standardFontDataUrl: join(dir, "standard_fonts") + "/",
         maxImageSize: 16_000_000, canvasMaxAreaInBytes: 64_000_000, stopAtErrors: true,
         verbosity: pdf.VerbosityLevel.ERRORS,
     });

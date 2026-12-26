@@ -2,7 +2,7 @@
 // Never persist a PDF, its text, an answer key or a rendered page.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -43,8 +43,8 @@ async function withPdf(bytes, run) {
     const task = getDocument({
         data: new Uint8Array(bytes), verbosity: 0, useWorkerFetch: false, enableXfa: false,
         useSystemFonts: false, disableFontFace: true, useWasm: false, cMapPacked: true,
-        cMapUrl: join(assets, "cmaps") + sep,
-        standardFontDataUrl: join(assets, "standard_fonts") + sep,
+        cMapUrl: join(assets, "cmaps") + "/",
+        standardFontDataUrl: join(assets, "standard_fonts") + "/",
     });
     try {
         return await run(await task.promise);

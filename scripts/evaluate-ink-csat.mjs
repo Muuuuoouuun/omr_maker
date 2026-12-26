@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readFileSync, readdirSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { csatPairs, drawCsatPair } from "./ink-diagnosis-fixtures/csat-pairs.mjs";
@@ -52,7 +52,7 @@ async function compile(app, { year, name, stem, paper, key, examId }) {
     const open = data => getDocument({
         data: new Uint8Array(data), verbosity: 0, useWorkerFetch: false, enableXfa: false,
         useSystemFonts: false, disableFontFace: true, useWasm: false, cMapPacked: true,
-        cMapUrl: join(assets, "cmaps") + sep, standardFontDataUrl: join(assets, "standard_fonts") + sep,
+        cMapUrl: join(assets, "cmaps") + "/", standardFontDataUrl: join(assets, "standard_fonts") + "/",
     });
     const doc = open(paper), answers = key && open(key);
     try {

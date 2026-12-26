@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -69,7 +70,7 @@ describe("billing provider module boundary", () => {
     });
 
     it("has no production call site for deterministic billing fakes", () => {
-        const sourceRoot = new URL("..", import.meta.url).pathname;
+        const sourceRoot = fileURLToPath(new URL("..", import.meta.url));
         const callSites = productionTypeScriptFiles(sourceRoot)
             .filter(path => !path.endsWith("billingProviderContract.fake.server.ts"))
             .filter(path => readFileSync(path, "utf8").includes("billingProviderContract.fake.server"));
@@ -117,7 +118,7 @@ describe("billing provider module boundary", () => {
             }
         }
 
-        const sourceRoot = new URL("..", import.meta.url).pathname;
+        const sourceRoot = fileURLToPath(new URL("..", import.meta.url));
         const serverSeamCallSites = productionTypeScriptFiles(sourceRoot)
             .filter(path => !path.endsWith("billingProviderContract.server.ts"))
             .filter(path => !path.endsWith("billingProviderContract.fake.server.ts"))

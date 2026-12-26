@@ -23,7 +23,7 @@ describe("Korean 45-question PDF detection", () => {
         const data = await readFile(path.join(process.cwd(), "output/pdf/2025학년도-수능-국어-언어와매체-홀수형.pdf"));
         const pdf = await getDocument({
             ...PDF_CMAP_OPTIONS,
-            cMapUrl: path.join(process.cwd(), "public", PDF_CMAP_OPTIONS.cMapUrl),
+            cMapUrl: path.join(process.cwd(), "public", PDF_CMAP_OPTIONS.cMapUrl).replaceAll("\\", "/"),
             data: new Uint8Array(data),
         }).promise;
         try {

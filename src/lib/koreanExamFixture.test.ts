@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
     buildKoreanExamFixture,
@@ -139,9 +140,9 @@ describe("Korean exam Supabase fixture", () => {
 
         expect(jobs).toHaveLength(3);
         expect(jobs.map(job => job.outputPath)).toEqual([
-            "/workspace/output/pdf/2025학년도-수능-국어-언어와매체-홀수형.pdf",
-            "/workspace/output/pdf/2026학년도-9월-모평-국어-언어와매체.pdf",
-            "/workspace/output/pdf/2026학년도-수능-국어-언어와매체-홀수형.pdf",
+            resolve("/workspace/output/pdf/2025학년도-수능-국어-언어와매체-홀수형.pdf"),
+            resolve("/workspace/output/pdf/2026학년도-9월-모평-국어-언어와매체.pdf"),
+            resolve("/workspace/output/pdf/2026학년도-수능-국어-언어와매체-홀수형.pdf"),
         ]);
         expect(jobs.every(job => job.sourcePageIndexes.join(",") === NORMALIZED_SOURCE_PAGE_INDEXES.join(","))).toBe(true);
         expect(jobs.every(job => job.outputPageCount === 16)).toBe(true);
