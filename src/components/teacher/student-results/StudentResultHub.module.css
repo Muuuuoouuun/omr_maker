@@ -1275,6 +1275,8 @@
     overflow: hidden;
     clip: rect(0 0 0 0);
     clip-path: inset(50%);
+    /* Switch to the print table immediately, even with reduced-motion transitions. */
+    transition-property: none;
     opacity: 0;
     pointer-events: none;
     visibility: hidden;

@@ -179,6 +179,12 @@
   .create-preview-main .editor-card { padding-block: .25rem; border-radius: .6rem; }
 }
 @media (max-width: 1279px) {
-  .question-labels button, .question-labels .input-field { min-height: 44px; }
-  .question-labels .input-field { font-size: 16px; }
+  .authoring-tools .create-section-label { flex-wrap: wrap; }
+  .authoring-tools .question-labels button,
+  .authoring-tools .resume-key,
+  .authoring-tools .question-labels :is(input, select) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .authoring-tools .question-labels :is(input, select) { font-size: 16px; }
 }
