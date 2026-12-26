@@ -1,0 +1,30 @@
+.root {
+    min-width: 0;
+    border-left: 3px solid #cb962f;
+    padding-left: .65rem;
+    font-size: .88rem;
+}
+.root small { display: block; font-size: .82rem; line-height: 1.55; }
+.root figcaption, .root button { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.root figcaption { justify-content: space-between; }
+.root button {
+    color: var(--text-primary);
+    background: transparent;
+    border: 0;
+    font: inherit;
+    font-weight: 650;
+    padding: .25rem 0;
+    cursor: pointer;
+}
+.root button:hover { text-decoration: underline; }
+.viewport { max-height: min(48dvh, 20rem); overflow: auto; overscroll-behavior: contain; background: white; }
+.image { position: relative; }
+.image[data-zoom="true"] { width: 190%; min-width: 34rem; }
+.image img { display: block; width: 100%; height: auto; }
+.image span {
+    position: absolute;
+    background: #ffda4a91;
+    mix-blend-mode: multiply;
+    outline: 1px solid #a0670796;
+    pointer-events: none;
+}

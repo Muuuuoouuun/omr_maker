@@ -29,6 +29,7 @@ interface QuestionPdfTextPage {
 
 interface QuestionPassageBoundary {
     startQuestion: number;
+    x?: number;
     page: number;
     y: number;
 }
@@ -51,6 +52,8 @@ const TWO_COLUMN_PAGE_BREAK_X = 0.5;
 const LOWER_LAST_ROW_Y = 0.35;
 const MID_PAGE_LAST_ROW_Y = 0.5;
 const PAGE_CONTENT_BOTTOM = 0.925;
+// Printed CSAT page numbers begin near y=0.918 and should not extend a crop.
+const LAST_TEXT_BASELINE = 0.91;
 const LAST_ROW_GAP_MULTIPLIER = 1.55;
 const MIN_LAST_ROW_EXTENSION = 0.26;
 const MIN_MID_PAGE_LAST_ROW_EXTENSION = 0.41;
@@ -294,6 +297,10 @@ function inferRowBottom(
                 item.y + Math.max(typicalGap * LAST_ROW_GAP_MULTIPLIER, lastRowMinimumExtension),
             )
             : Math.min(PAGE_CONTENT_BOTTOM, item.y + Math.max(typicalGap * LAST_ROW_GAP_MULTIPLIER, MIN_TOP_SINGLE_ROW_EXTENSION));
+    // Short listening and reading rows can be less than 12% of the page.
+    // Never grow across a known next marker or into the usual page footer.
+    // A teacher can still place a marker within the footer itself.
+    if (nextRow || top + 0.02 <= PAGE_CONTENT_BOTTOM) return clamp(bottom, top, 1);
     return bottomWithMinimumHeight(top, bottom);
 }
 
@@ -324,6 +331,7 @@ function findNextPassageBoundaryBottom(
         .filter(group => (
             group.page === region.page &&
             group.startQuestion > question.number &&
+            (group.x === undefined || (group.x < 0.5) === (region.x + region.width / 2 < 0.5)) &&
             group.y > region.y + MIN_REGION_HEIGHT * 0.4
         ))
         .sort((a, b) => a.y - b.y)[0];
@@ -351,13 +359,15 @@ function findTextContentBottom(
     region: QuestionPdfRegion,
     pageItems: PdfTextLocatorItem[] | undefined,
     hardBottom: number,
+    lastBaseline = 1,
 ): { bottom: number; count: number } | null {
     if (!pageItems) return null;
 
     const items = pageItems.filter(item => {
         if (!itemText(item)) return false;
         if (!itemInRegionColumn(item, region)) return false;
-        return item.y >= region.y - TEXT_REGION_TOP_PADDING && item.y <= hardBottom - TEXT_REGION_TOP_PADDING;
+        return item.y >= region.y - TEXT_REGION_TOP_PADDING
+            && item.y <= Math.min(hardBottom - TEXT_REGION_TOP_PADDING, lastBaseline);
     });
     if (items.length < MIN_TEXT_ITEMS_FOR_BOTTOM_SHRINK) return null;
 
@@ -372,6 +382,7 @@ function refineQuestionPdfRegionsWithText(
     regionsByQuestionId: Map<number, QuestionPdfRegion>,
     textPages: QuestionPdfTextPage[] | undefined,
     passageGroups: QuestionPassageBoundary[] | undefined,
+    completeLayout: boolean,
 ): Map<number, QuestionPdfRegion> {
     if (!textPages?.length && !passageGroups?.length) return regionsByQuestionId;
 
@@ -379,7 +390,7 @@ function refineQuestionPdfRegionsWithText(
     const refined = new Map(regionsByQuestionId);
 
     for (const question of questions) {
-        if (!question.tags?.source) continue;
+        if (!completeLayout && !question.tags?.source && !passageGroups?.length) continue;
         const region = refined.get(question.id);
         if (!region) continue;
 
@@ -387,25 +398,36 @@ function refineQuestionPdfRegionsWithText(
         const passageBoundaryBottom = findNextPassageBoundaryBottom(question, region, passageGroups || []);
         const pageItems = textByPage.get(region.page);
         const footerBoundaryBottom = findFooterNoticeBoundaryBottom(region, pageItems);
+        // A gap estimate may end mid-formula or before ⑤. Only a complete
+        // import can prove that there is no later question in this column.
+        const lastInColumn = completeLayout && !question.pdfRegion && ![...regionsByQuestionId.values()].some(other =>
+            other.page === region.page && other.y > region.y
+            && other.x < region.x + region.width && region.x < other.x + other.width);
+        const limit = lastInColumn ? Math.max(PAGE_CONTENT_BOTTOM, currentBottom) : currentBottom;
         const hardBottom = Math.min(
-            currentBottom,
-            passageBoundaryBottom ?? currentBottom,
-            footerBoundaryBottom ?? currentBottom,
+            limit,
+            passageBoundaryBottom ?? limit,
+            footerBoundaryBottom ?? limit,
         );
-        let nextBottom = hardBottom;
+        let nextBottom = Math.min(hardBottom, currentBottom);
 
-        const textBottom = findTextContentBottom(region, pageItems, hardBottom);
+        const textBottom = (question.tags?.source || lastInColumn)
+            ? findTextContentBottom(region, pageItems, hardBottom, lastInColumn ? LAST_TEXT_BASELINE : 1)
+            : null;
+        if (lastInColumn && textBottom && textBottom.bottom > nextBottom) {
+            nextBottom = Math.min(hardBottom, textBottom.bottom + TEXT_REGION_BOTTOM_PADDING);
+        }
         if (
-            textBottom &&
-            hardBottom - textBottom.bottom >= MIN_EMPTY_TAIL_FOR_TEXT_SHRINK
+            question.tags?.source && textBottom &&
+            nextBottom - textBottom.bottom >= MIN_EMPTY_TAIL_FOR_TEXT_SHRINK
         ) {
-            nextBottom = Math.min(nextBottom, textBottom.bottom + TEXT_REGION_BOTTOM_PADDING);
+            nextBottom = Math.min(nextBottom, bottomWithMinimumHeight(region.y, textBottom.bottom + TEXT_REGION_BOTTOM_PADDING));
         }
 
-        if (nextBottom < currentBottom - 0.004) {
+        if (Math.abs(nextBottom - currentBottom) > 0.000001) {
             refined.set(question.id, sanitizeRegion({
                 ...region,
-                height: bottomWithMinimumHeight(region.y, nextBottom) - region.y,
+                height: nextBottom - region.y,
             }));
         }
     }
@@ -418,22 +440,26 @@ export function inferQuestionPdfRegions(questions: Question[]): Map<number, Ques
     const byPage = new Map<number, LocatedQuestion[]>();
 
     for (const question of questions) {
-        if (question.pdfRegion) {
-            regions.set(question.id, sanitizeRegion(question.pdfRegion));
-            continue;
-        }
-
-        if (!question.pdfLocation) continue;
-        const pageItems = byPage.get(question.pdfLocation.page) || [];
+        const explicit = question.pdfRegion && sanitizeRegion(question.pdfRegion);
+        if (explicit) regions.set(question.id, explicit);
+        // Include manually cropped neighbors when locating a marker-only
+        // question, without overwriting the teacher's chosen rectangle.
+        const anchor = explicit ? {
+            page: explicit.page, x: explicit.x + Math.min(QUESTION_SIDE_PADDING, explicit.width / 2),
+            y: explicit.y + QUESTION_TOP_PADDING,
+        } : question.pdfLocation;
+        if (!anchor) continue;
+        const pageItems = byPage.get(anchor.page) || [];
         pageItems.push({
             question,
-            x: clamp(question.pdfLocation.x),
-            y: clamp(question.pdfLocation.y),
+            x: clamp(anchor.x),
+            y: clamp(anchor.y),
         });
-        byPage.set(question.pdfLocation.page, pageItems);
+        byPage.set(anchor.page, pageItems);
     }
 
     for (const [page, pageItems] of byPage.entries()) {
+        if (pageItems.every(item => item.question.pdfRegion)) continue;
         const columns: ColumnCluster[] = [];
         for (const item of [...pageItems].sort((a, b) => a.x - b.x)) {
             addToColumn(columns, item);
@@ -446,6 +472,7 @@ export function inferQuestionPdfRegions(questions: Question[]): Map<number, Ques
             const items = [...column.items].sort((a, b) => a.y - b.y);
 
             items.forEach((item, rowIndex) => {
+                if (item.question.pdfRegion) return;
                 const nextRow = items[rowIndex + 1];
                 const top = inferRowTop(item);
                 const bottom = inferRowBottom(item, nextRow, typicalRowGap, top);
@@ -470,6 +497,8 @@ export function attachInferredQuestionPdfRegions(
         overwriteExisting?: boolean;
         textPages?: QuestionPdfTextPage[];
         passageGroups?: QuestionPassageBoundary[];
+        /** All question markers in this paper are present. Never set on a retake subset. */
+        completeLayout?: boolean;
     } = {},
 ): Question[] {
     const regionSource = options.overwriteExisting
@@ -483,6 +512,7 @@ export function attachInferredQuestionPdfRegions(
         inferQuestionPdfRegions(regionSource),
         options.textPages,
         options.passageGroups,
+        options.completeLayout === true,
     );
 
     return questions.map(question => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
@@ -42,6 +42,12 @@ export default function TeacherAuthGate({ children, initialSession = null, requi
         status: "checking" | "authenticated" | "anonymous";
         loginHref: string;
     }>(() => ({ status: initialAuthStatus(initialSession), loginHref: "/?role=teacher" }));
+
+    // A new tab has its own sessionStorage. Publish the validated server
+    // snapshot before report pages check their workspace in mount effects.
+    useLayoutEffect(() => {
+        if (initialSession) saveTeacherSessionSnapshot(initialSession);
+    }, [initialSession]);
 
     useEffect(() => {
         let cancelled = false;

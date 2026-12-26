@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildClassExamWeaknessMatrix } from "./premiumAnalytics";
+import { buildClassExamWeaknessMatrix, resolveAttemptGrading } from "./premiumAnalytics";
 import { buildDemoDashboardData, shouldUseDemoData } from "./demoData";
 
 describe("demo data gating", () => {
@@ -71,17 +71,7 @@ describe("demo data gating", () => {
     it("resolves a coherent showcase attempt detail only for the signed demo identity", async () => {
         const demoModule = await import("./demoData");
         expect(demoModule).toHaveProperty("resolveDemoAttemptDetail");
-        const resolveDemoAttemptDetail = (demoModule as typeof demoModule & {
-            resolveDemoAttemptDetail: (
-                identity: { teacherId: string } | null,
-                attemptId: string,
-                now?: number,
-            ) => null | {
-                attempt: { id: string; examId: string };
-                exam: { id: string };
-                peerAttempts: Array<{ examId: string }>;
-            };
-        }).resolveDemoAttemptDetail;
+        const { resolveDemoAttemptDetail } = demoModule;
         const now = Date.parse("2026-08-05T00:00:00.000Z");
         const targetAttemptId = "mock-attempt-mock-final-comprehensive-class-2-1--student-1";
 
@@ -89,7 +79,19 @@ describe("demo data gating", () => {
         expect(detail?.attempt.id).toBe(targetAttemptId);
         expect(detail?.exam.id).toBe("mock-final-comprehensive");
         expect(detail?.peerAttempts.length).toBe(84);
+        expect(detail?.cohort.attempts.length).toBeGreaterThan(detail!.peerAttempts.length);
+        expect(detail?.cohort.attempts.find(item => item.id === targetAttemptId)).toBe(detail?.attempt);
+        expect(detail?.cohort.exams).toBe(detail?.exams);
+        expect(detail?.cohort.rosterStudents).toContain(detail?.rosterStudent);
         expect(detail?.peerAttempts.every(attempt => attempt.examId === detail.exam.id)).toBe(true);
+        const { exam, attempt } = detail!;
+        expect(resolveAttemptGrading(exam, attempt).source).toBe("canonical_submission");
+        const moved = { ...attempt, startedAt: "2026-07-19T23:54:00.000Z" };
+        expect(resolveAttemptGrading(exam, moved).source).toBe("stored_totals_only");
+        const received = structuredClone(attempt);
+        received.questionResults![0].concept = "변경";
+        expect(resolveAttemptGrading(exam, received).source).toBe("stored_totals_only");
+        expect(resolveAttemptGrading(exam, attempt).source).toBe("canonical_submission");
         expect(resolveDemoAttemptDetail({ teacherId: "admin" }, targetAttemptId, now)).toBeNull();
         expect(resolveDemoAttemptDetail({ teacherId: "omr-showcase" }, "missing", now)).toBeNull();
     });

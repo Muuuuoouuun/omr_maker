@@ -14,7 +14,7 @@ export default function StrokeReplay({ paths, page, target, onSeek, onInsert }: 
     page: number;
     target?: ReplayTarget;
     onSeek: (count: number) => void;
-    onInsert: (text: string) => void;
+    onInsert?: (text: string) => void;
 }) {
     const [playing, setPlaying] = useState(false);
     const [count, setCount] = useState(paths.length);
@@ -53,14 +53,14 @@ export default function StrokeReplay({ paths, page, target, onSeek, onInsert }: 
                 {target.number}번 영역 첫 획
             </button>}
             <button type="button" className="btn btn-secondary" onClick={() => seek(paths.length)}>전체 보기</button>
-            <button type="button" className="btn btn-secondary" disabled={!count} onClick={() => {
+            {onInsert && <button type="button" className="btn btn-secondary" disabled={!count} onClick={() => {
                 setPlaying(false);
                 const position = `${page}쪽 ${count}번째 획`;
                 onInsert(`[${position}] `);
                 setInserted(position + " 위치를 피드백에 넣었습니다. 설명을 적고 저장하세요.");
-            }}>이 지점을 피드백에 넣기</button>
+            }}>이 지점을 피드백에 넣기</button>}
         </div>
         <small>이 페이지에 저장된 획 순서를 일정한 속도로 보여줍니다. {target && first < 0 && `${target.number}번 영역에 연결된 획이 없습니다.`}</small>
-        <div role="status">{inserted}</div>
+        {onInsert && <div role="status">{inserted}</div>}
     </section>;
 }

@@ -1289,13 +1289,17 @@ describe("service UI surface", () => {
 
     it("uses the complete demo dashboard cohort for growth comparisons", () => {
         const teacherAttemptPage = readProjectFile("src/app/teacher/attempt/[attemptId]/page.tsx");
-        const demoDetailIndex = teacherAttemptPage.indexOf("resolveDemoAttemptDetail(readTeacherSession(), targetAttemptId");
-        const demoCohortIndex = teacherAttemptPage.indexOf("buildDemoDashboardData", demoDetailIndex);
+        const demoDetailIndex = teacherAttemptPage.indexOf("const demoDetail = demoSnapshot.current;");
+        const demoCohortIndex = teacherAttemptPage.indexOf("const demoCohort = demoDetail.cohort", demoDetailIndex);
         const remoteLoadIndex = teacherAttemptPage.indexOf("const [attemptResult, examResult, rosterResult]", demoCohortIndex);
         const demoBranch = teacherAttemptPage.slice(demoCohortIndex, remoteLoadIndex);
 
         expect(demoDetailIndex).toBeGreaterThan(-1);
         expect(demoCohortIndex).toBeGreaterThan(demoDetailIndex);
+        expect(teacherAttemptPage).toContain("demoSnapshot.current = demoDetail");
+        expect(teacherAttemptPage.slice(demoDetailIndex, demoCohortIndex)).toContain("demoDetail?.attempt.id === targetAttemptId");
+        expect(teacherAttemptPage.slice(demoDetailIndex, demoCohortIndex)).toContain("shouldUseDemoData(readTeacherSession())");
+        expect(teacherAttemptPage).not.toContain("buildDemoDashboardData(");
         expect(remoteLoadIndex).toBeGreaterThan(demoCohortIndex);
         expect(demoBranch).toContain("setCumulativeAttempts(demoCohort.attempts)");
         expect(demoBranch).toContain("setCumulativeExams(demoCohort.exams)");

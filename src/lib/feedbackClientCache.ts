@@ -15,18 +15,18 @@ export async function cacheFeedbackEnvelope(envelope: FeedbackEnvelope): Promise
     let feedback = envelope.feedback;
     if (envelope.markupDrawings && Object.keys(envelope.markupDrawings).length) {
         const ref = await saveJsonRecord(`feedback:${feedback.id}:markup`, envelope.markupDrawings);
-        if (ref) {
-            feedback = {
-                ...feedback,
-                markup: {
-                    schemaVersion: 1,
-                    strokesRef: ref,
-                    pageCount: pageCount(envelope.markupDrawings),
-                    strokeCount: strokeCount(envelope.markupDrawings),
-                    storage: "indexeddb",
-                },
-            };
-        }
+        // Preserve the presence of the server layer if browser storage is
+        // full or blocked. Do not let an old/stale local pointer replace it.
+        feedback = {
+            ...feedback,
+            markup: {
+                schemaVersion: 1,
+                strokesRef: ref,
+                pageCount: pageCount(envelope.markupDrawings),
+                strokeCount: strokeCount(envelope.markupDrawings),
+                storage: "indexeddb",
+            },
+        };
     }
     saveLocalAttemptFeedback(feedback);
     return feedback;

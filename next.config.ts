@@ -28,6 +28,15 @@ const isDesktopRuntime = process.env.OMR_DESKTOP_RUNTIME === "1";
 const nextConfig = {
   ...(process.env.OMR_ISOLATED_E2E === "1" ? { distDir: ".next-e2e" } : {}),
   poweredByHeader: false,
+  // The diagnosis renderer needs the native canvas and PDF.js's relative Node worker.
+  serverExternalPackages: ["@napi-rs/canvas", "pdfjs-dist"],
+  outputFileTracingIncludes: {
+    "/teacher/attempt/*": [
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "./node_modules/pdfjs-dist/cmaps/**/*",
+      "./node_modules/pdfjs-dist/standard_fonts/**/*",
+    ],
+  },
   // The development toolbar owns the first tab stop inside a shadow-root
   // portal. Keep local/E2E keyboard order representative of the production UI.
   devIndicators: false,

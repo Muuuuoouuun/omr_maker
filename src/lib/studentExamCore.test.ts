@@ -9,6 +9,8 @@ import {
     type SubmitAttemptInput,
 } from "./studentExamCore";
 import { buildServerAttempt } from "./studentExamServerGrading";
+import { buildAttemptRetakeRecovery } from "./retakeRecovery";
+import { compareInkSittings } from "./inkDiagnosis/retakes";
 import type { Exam } from "@/types/omr";
 import type { StudentServerIdentity } from "./studentServerSession";
 
@@ -176,6 +178,34 @@ describe("studentExamCore", () => {
         expect(attempt.retake).toMatchObject({ sourceAttemptId: "base1", questionIds: [2], mode: "wrong" });
         expect(attempt.questionResults).toHaveLength(1);
         expect(attempt.questionResults?.[0]).toMatchObject({ questionId: 2, isCorrect: true });
+    });
+
+    it("preserves each submitted definition on a wrong-only retry with implicit equal weights", () => {
+        const exam: Exam = { ...EXAM, questions: [
+            { id: 1, number: 1, answer: 3 },
+            { id: 2, number: 2, answer: 2 },
+            { id: 3, number: 3, answer: 4 },
+        ] };
+        const original = buildServerAttempt(INPUT, exam, GUEST, "base1", "2026-07-01T01:30:00.000Z");
+        const retake = { sourceAttemptId: original.id, questionIds: [2, 3], mode: "wrong" as const, createdAt: "2026-07-01T02:00:00.000Z" };
+        const next = buildServerAttempt({ ...INPUT, startedAt: retake.createdAt, answers: { 2: 2, 3: 1 }, retake },
+            exam, GUEST, "retake", "2026-07-01T02:30:00.000Z");
+        expect(original).toMatchObject({ score: 33.33, totalScore: 100 });
+        expect(next).toMatchObject({ score: 33.33, totalScore: 66.67 });
+        expect(next.questionResults?.map(row => row.score)).toEqual([33.33, 33.33]);
+        expect(buildAttemptRetakeRecovery(exam, next, original)).toMatchObject({ targetCount: 2, recoveredCount: 1 });
+        expect(compareInkSittings(next, next.questionResults![0], [original])?.items.map(item => item.change))
+            .toEqual(["original", "recovered"]);
+        expect(exam.questions.every(q => q.score === undefined)).toBe(true);
+    });
+
+    it("keeps explicit weights and the original denominator in a mixed-score wrong-only retry", () => {
+        const exam: Exam = { ...EXAM, questions: [...EXAM.questions, { id: 3, number: 3, answer: 4 }] };
+        const retake = { sourceAttemptId: "original", questionIds: [1, 3], mode: "wrong" as const, createdAt: INPUT.startedAt };
+        const next = buildServerAttempt({ ...INPUT, answers: { 1: 3, 3: 1 }, retake },
+            exam, GUEST, "retake", "2026-07-01T01:30:00.000Z");
+        expect(next).toMatchObject({ score: 10, totalScore: 43.33 });
+        expect(next.questionResults?.map(row => row.score)).toEqual([10, 33.33]);
     });
 
     it("ignores retake question ids that are not on the exam", () => {

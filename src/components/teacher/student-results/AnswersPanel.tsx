@@ -46,8 +46,41 @@ const STATUS_META: Record<QuestionResult["status"], { label: string; color: stri
     ungraded: { label: "미채점", color: "var(--foreground)" },
 };
 
-function formatAnswer(answer?: number): string {
-    return typeof answer === "number" && answer > 0 ? `${answer}번` : "미응답";
+function formatAnswer(answer: number | undefined, numeric: boolean): string {
+    if (typeof answer !== "number" || !Number.isFinite(answer) || answer <= 0) return "미응답";
+    return numeric ? String(answer) : `${answer}번`;
+}
+
+function trackingLinks(attempt: Attempt, results: QuestionResult[]) {
+    const links = new Map<number, string>();
+    const seen = new Set<number>();
+    const retake = attempt.retake;
+    if (retake && (!retake.sourceAttemptId || retake.sourceAttemptId === attempt.id || !Array.isArray(retake.questionIds))) return links;
+    const scope = retake && new Set(retake.questionIds);
+    // SolutionTracking offers corrected answers only from the submitted retake.
+    const corrected = scope && new Map(attempt.questionResults?.filter(row => row.status === "correct")
+        .map(row => [row.questionId, row.questionNumber]));
+    for (const row of results) {
+        const number = row.questionNumber;
+        // The report uses the printed number, so ambiguous numbers cannot
+        // safely select a row, even if a filter hides the other result.
+        if (seen.has(number)) {
+            links.delete(number);
+            continue;
+        }
+        seen.add(number);
+        if (!Number.isSafeInteger(number) || number < 1
+            || row.attemptId !== attempt.id || row.examId !== attempt.examId
+            || row.organizationId !== attempt.organizationId || row.studentId !== attempt.studentId
+            || row.studentProfileId !== attempt.studentProfileId
+            || (row.retakeSourceAttemptId && row.retakeSourceAttemptId !== retake?.sourceAttemptId)
+            || (row.retakeMode && row.retakeMode !== retake?.mode)
+            || (scope && !scope.has(row.questionId))) continue;
+        if (isMiss(row) || (row.status === "correct" && corrected?.get(row.questionId) === number)) {
+            links.set(number, buildStudentResultHref(attempt.id, "report", number));
+        }
+    }
+    return links;
 }
 
 function formatQuestionTime(totalSec?: number): string {
@@ -67,9 +100,12 @@ function SmallStat({ label, value, accent, textColor }: { label: string; value: 
     );
 }
 
-function QuestionAnswerRow({ result, timeSec, targeted, targetRef, trackingEnabled }: { trackingEnabled?: boolean; result: QuestionResult; timeSec?: number; targeted: boolean; targetRef?: Ref<HTMLElement> }) {
+function QuestionAnswerRow({ result, timeSec, targeted, targetRef, trackingHref }: {
+    trackingHref?: string; result: QuestionResult; timeSec?: number; targeted: boolean; targetRef?: Ref<HTMLElement>;
+}) {
     const status = STATUS_META[result.status];
     const timeLabel = formatQuestionTime(result.timeSec ?? timeSec);
+    const numeric = result.answerType === "numeric";
 
     return (
         <article ref={targetRef} tabIndex={targeted ? -1 : undefined} aria-label={`${result.questionNumber}번 문항${targeted ? " · 선택한 분석 근거" : ""}`} style={{ scrollMarginTop: "6rem", outline: targeted ? "2px solid var(--primary)" : undefined, display: "grid", gap: "0.35rem", padding: "0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface)" }}>
@@ -78,15 +114,15 @@ function QuestionAnswerRow({ result, timeSec, targeted, targetRef, trackingEnabl
                 <span style={{ color: status.color, fontSize: "0.75rem", fontWeight: 900 }}>{status.label}</span>
             </div>
             <div style={{ color: "var(--muted)", fontSize: "0.78rem", fontWeight: 700 }}>
-                선택 {formatAnswer(result.selectedAnswer)}
-                {result.correctAnswer !== undefined && ` · 정답 ${formatAnswer(result.correctAnswer)}`}
+                {numeric ? "입력" : "선택"} {formatAnswer(result.selectedAnswer, numeric)}
+                {result.correctAnswer !== undefined && ` · 정답 ${formatAnswer(result.correctAnswer, numeric)}`}
             </div>
             <div style={{ display: "flex", gap: "0.75rem", color: "var(--muted)", fontSize: "0.72rem", fontWeight: 700, flexWrap: "wrap" }}>
                 <span>점수 {result.earnedScore}/{result.score}</span>
                 {timeLabel && <span>풀이 {timeLabel}</span>}
-                {trackingEnabled && isMiss(result) && (
-                    <Link prefetch={false} href={buildStudentResultHref(result.attemptId, "report", result.questionNumber)}
-                        aria-label={`${result.questionNumber}번 풀이 추적`} style={{ color: "var(--primary)" }}>풀이 추적 →</Link>
+                {trackingHref && (
+                    <Link prefetch={false} href={trackingHref}
+                        aria-label={`${result.questionNumber}번 풀이 추적`} style={{ color: "var(--text-primary)" }}>풀이 추적 →</Link>
                 )}
             </div>
         </article>
@@ -137,6 +173,8 @@ export default function AnswersPanel({
         () => new Map((attempt.questionTimings || []).map(timing => [timing.questionId, timing.totalTimeSec])),
         [attempt.questionTimings],
     );
+    const links = useMemo(() => trackingEnabled && !questionResultsLoading && attempt.status === "completed"
+        ? trackingLinks(attempt, questionResults) : undefined, [attempt, questionResults, questionResultsLoading, trackingEnabled]);
 
     const subQuestionRows = (exam?.questions || []).flatMap(question => (question.subQuestions || []).map(subQuestion => ({
         question,
@@ -188,7 +226,9 @@ export default function AnswersPanel({
                 {visibleQuestionResults.length > 0 ? (
                     <div className={styles.rowList}>
                         {visibleQuestionResults.map(result => (
-                            <QuestionAnswerRow key={result.questionId} result={result} trackingEnabled={trackingEnabled} timeSec={timingByQuestionId.get(result.questionId)} targeted={result === target} targetRef={result === target ? targetRef : undefined} />
+                            <QuestionAnswerRow key={result.questionId} result={result}
+                                trackingHref={links?.get(result.questionNumber)} timeSec={timingByQuestionId.get(result.questionId)}
+                                targeted={result === target} targetRef={result === target ? targetRef : undefined} />
                         ))}
                     </div>
                 ) : (

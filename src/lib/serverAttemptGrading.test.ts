@@ -187,6 +187,22 @@ describe("server attempt grading", () => {
         expect(result.attempt.questionResultsFullEvidenceHash).toMatch(/^sha256:[a-f0-9]{64}$/);
     });
 
+    it("keeps the same implicit weights on ticket submit and teacher force-finish", () => {
+        const paper = { ...exam, questions: exam.questions.map(question => ({ ...question, score: undefined })) };
+        const result = gradeStudentAttemptOnServer(paper, {
+            ...ticket, retakeSourceAttemptId: "original", retakeMode: "wrong", allowedQuestionIds: [1, 2],
+        }, { ticket: "signed-ticket", answers: { 1: 3 } }, 2_000);
+        if (!result.ok) throw Error(result.error);
+        expect(result.attempt).toMatchObject({ score: 33.33, totalScore: 66.67 });
+        expect(result.attempt.questionResults?.map(row => row.score)).toEqual([33.33, 33.33]);
+        const draft: Attempt = { ...result.attempt, status: "in_progress", questionResults: undefined };
+        const forced = gradeTeacherForcedAttemptOnServer(paper, draft, result.attempt.finishedAt);
+        expect(forced).toMatchObject({ ok: true, attempt: {
+            score: 33.33, totalScore: 66.67, questionResults: result.attempt.questionResults,
+        } });
+        expect(paper.questions.every(q => q.score === undefined)).toBe(true);
+    });
+
     it("binds an exact retake scope from the trusted ticket into canonical evidence", () => {
         const retakeTicket: StudentAttemptTicketClaims = {
             ...ticket,

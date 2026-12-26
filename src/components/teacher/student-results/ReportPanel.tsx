@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Download, Lock } from "lucide-react";
 import type { Attempt, Exam, QuestionResult } from "@/types/omr";
@@ -12,6 +14,8 @@ import { safeScorePercent } from "@/lib/scoreUtils";
 import StudentConceptMasteryPanel from "./StudentConceptMasteryPanel";
 import StudentGrowthReport, { type StudentGrowthReportState } from "./StudentGrowthReport";
 import styles from "./StudentResultHub.module.css";
+
+const SampleLesson = dynamic(() => import("@/components/inkDiagnosis/SampleLesson"));
 
 export interface ReportAnalyticsData {
     score: AttemptScoreSummary;
@@ -28,6 +32,7 @@ export interface ReportAnalyticsData {
 export type RetakeScoreDelta = StudentRetakeScoreDelta;
 
 interface ReportPanelProps {
+    sampleEnabled?: boolean;
     attempt: Attempt;
     exam?: Exam;
     analytics: ReportAnalyticsData | null;
@@ -70,6 +75,7 @@ function formatGrowthTrend(trend: "up" | "down" | "flat" | "insufficient"): stri
 }
 
 export default function ReportPanel({
+    sampleEnabled = false,
     attempt,
     exam,
     analytics,
@@ -82,6 +88,7 @@ export default function ReportPanel({
     pdfExportEnabled,
     onRetryCumulative,
 }: ReportPanelProps) {
+    const [sampleOpen, setSampleOpen] = useState(false);
     const fallbackPercent = safeScorePercent(attempt.score, attempt.totalScore);
     const score = analytics?.score;
     const hasGradableScore = hasGradableAttemptScore(score ?? {
@@ -129,6 +136,10 @@ export default function ReportPanel({
     return (
         <div id="student-result-report-print-root" className={`${styles.reportPrintRoot} student-result-report-print-root`}>
             <div className={`${styles.reportActions} ${styles.screenOnly} student-result-report-screen-only`}>
+                {sampleEnabled && <button type="button" className="btn btn-secondary" aria-expanded={sampleOpen}
+                    onClick={() => setSampleOpen(open => !open)}>
+                    {sampleOpen ? "체험 닫기" : "과목별 풀이 렌즈 체험"}
+                </button>}
                 {pdfExportEnabled ? (
                     <button type="button" className="btn btn-secondary" onClick={() => window.print()} aria-label="현재 학생 리포트 인쇄 또는 PDF 저장">
                         <Download size={15} aria-hidden="true" /> 인쇄 / PDF 저장
@@ -140,6 +151,7 @@ export default function ReportPanel({
                 )}
             </div>
 
+            {sampleEnabled && sampleOpen && <div className={styles.screenOnly}><SampleLesson /></div>}
             <div className={styles.panelStack}>
                 <div className={styles.reportPrelude}>
                     <section className={`bento-card ${styles.reportPreludeSection}`} aria-labelledby="report-summary-title">

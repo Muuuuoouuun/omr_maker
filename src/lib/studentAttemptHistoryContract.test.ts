@@ -113,4 +113,44 @@ describe("student attempt history grading provenance", () => {
             expect(studentTrustedOfficialReviewFromUnknown(structuredClone(invalid))).toBeNull();
         }
     });
+
+    it("accepts row rounding only for the same completed submission and its exact aggregate", () => {
+        const results = Array.from({ length: 8 }, (_, i) => ({
+            questionId: i + 2, questionNumber: i + 2, score: 11.11, earnedScore: i ? 0 : 11.11,
+            selectedAnswer: i ? 3 : 2, correctAnswer: 2, status: i ? "wrong" as const : "correct" as const,
+        }));
+        const review = {
+            gradingSource: "canonical_submission",
+            questions: results.map(r => ({ id: r.questionId, number: r.questionNumber, score: r.score, answer: 2 })),
+            questionResults: results, weaknessGroups: [], recommendations: [],
+            // Eight of nine equal questions. The rounded rows sum to 88.88, which would imply 13%.
+            scoreSummary: { earnedScore: 11.11, totalScore: 88.89, scorePercent: 12, gradedQuestionCount: 8, ungradedQuestionCount: 0 },
+            behavior: {
+                elapsedTimeSec: 60, totalTrackedTimeSec: 30, averageTimeSec: 30, focusLossCount: 0,
+                slowQuestionNumbers: [], rushedQuestionNumbers: [], revisitedQuestionNumbers: [],
+                answerChangedQuestionNumbers: [], focusLossQuestionNumbers: [],
+            },
+        };
+        const owner: StudentAttemptRecord = {
+            ...studentAttemptRecordFromAttempt(repairedAttempt())!, questionResultsSource: undefined,
+            score: 11.11, totalScore: 88.89, questionResults: structuredClone(results),
+        };
+        const parse = studentTrustedOfficialReviewFromUnknown;
+        expect(parse(review)).toBeNull();
+        expect(parse(review, owner)).toEqual(review);
+        expect(parse(review, attemptFromStudentAttemptRecord(owner))).toEqual(review);
+        for (const change of [
+            { totalScore: 88.88, scorePercent: 13 }, { scorePercent: 13 }, { earnedScore: 11.10 },
+        ]) expect(parse({ ...review, scoreSummary: { ...review.scoreSummary, ...change } }, owner)).toBeNull();
+        for (const changed of [
+            { ...owner, score: 11.10 }, { ...owner, totalScore: 88.88 },
+            { ...owner, questionResultsSource: "legacy_derived_current_exam" as const },
+            { ...owner, questionResults: owner.questionResults.slice(1) },
+            { ...owner, questionResults: owner.questionResults.map(r => ({ ...r, selectedAnswer: 1 })) },
+        ]) expect(parse(review, changed)).toBeNull();
+        // Even two matching claims cannot authorize arbitrary drift or sub-cent totals.
+        for (const totalScore of [88.885, 88.94]) {
+            expect(parse({ ...review, scoreSummary: { ...review.scoreSummary, totalScore } }, { ...owner, totalScore })).toBeNull();
+        }
+    });
 });

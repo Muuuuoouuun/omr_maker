@@ -196,6 +196,8 @@ export interface QuestionFeedbackComment {
     questionNumber: number;
     body: string;
     visibility: 'teacher_only' | 'student_visible';
+    /** Teacher-approved practice target on one highlighted line. */
+    inkFocus?: import("@/lib/inkDiagnosis/focus").InkFocus;
 }
 
 export interface FeedbackMarkup {
@@ -467,6 +469,13 @@ export interface Group {
 export function questionWeight(q: Question, totalQuestions: number): number {
     if (typeof q.score === 'number' && !Number.isNaN(q.score) && q.score > 0) return q.score;
     return totalQuestions > 0 ? 100 / totalQuestions : 0;
+}
+
+/** Preserve the full paper's implicit weights on a wrong-only subset. Rounding
+ * belongs to the grade and individual result rows, never to the input weights. */
+export function withOriginalWeights(active: Question[], total: number, mode?: RetakeMetadata["mode"]): Question[] {
+    if (mode !== "wrong" || active.length >= total) return active;
+    return active.map(q => q.score === undefined ? { ...q, score: questionWeight(q, total) } : q);
 }
 
 export function computeExamTotalScore(questions: Question[]): number {

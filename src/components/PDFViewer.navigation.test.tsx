@@ -9,7 +9,8 @@ vi.mock("react-pdf", () => ({
   Document: ({ file, onLoadSuccess, children }: { file: File; onLoadSuccess: (result: { numPages: number }) => void; children: React.ReactNode }) => {
     return <div><button onClick={() => onLoadSuccess({ numPages: file.name === "short.pdf" ? 2 : 4 })}>문서 로드</button>{children}</div>;
   },
-  Page: ({ pageNumber }: { pageNumber: number }) => <canvas data-testid="pdf-page" data-page={pageNumber} />,
+  Page: ({ pageNumber, onRenderSuccess }: { pageNumber: number; onRenderSuccess: () => void }) =>
+    <canvas data-testid="pdf-page" className="react-pdf__Page__canvas" data-page={pageNumber} onClick={onRenderSuccess} />,
 }));
 import PDFViewer from "./PDFViewer";
 
@@ -28,6 +29,47 @@ function pageInput() { return screen.getByRole("textbox", { name: "페이지 번
 function loadDocument() { fireEvent.click(screen.getByRole("button", { name: "문서 로드" })); }
 
 describe("PDF viewer navigation", () => {
+  it("captures a pixel eraser in page coordinates and projects it at the new zoom", () => {
+    const scale = vi.fn(), change = vi.fn(), lineTo = vi.fn(), quadraticCurveTo = vi.fn();
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({
+      setTransform: vi.fn(), clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), scale,
+      beginPath: vi.fn(), moveTo: vi.fn(), lineTo, quadraticCurveTo, stroke: vi.fn(), arc: vi.fn(), fill: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    const props = { file, onLoadSuccess: loaded, enableDrawing: true, onDrawingsChange: change };
+    const view = render(<PDFViewer {...props} />);
+    loadDocument();
+    const canvas = screen.getByTestId("pdf-draw-overlay");
+    const rect = vi.spyOn(canvas.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1024, 1448));
+    fireEvent.click(screen.getByTestId("pdf-page"));
+    fireEvent.click(screen.getByRole("button", { name: "지우개" }));
+    fireEvent.click(screen.getByRole("button", { name: "부분 지우기" }));
+    const pointer = (event: string, x: number) => fireEvent(canvas, Object.assign(
+      new MouseEvent(event, { bubbles: true, clientX: x, clientY: 362 }), { pointerId: 1, pointerType: "pen" },
+    ));
+    pointer("pointerdown", 256);
+    pointer("pointermove", 512);
+    pointer("pointermove", 256);
+    pointer("pointerup", 256);
+    expect(change).toHaveBeenCalledTimes(1);
+    const [page, paths] = change.mock.calls[0];
+    expect(page).toBe(1);
+    expect(JSON.parse(paths[0])).toEqual({
+      mode: "eraser", width: 22, eraserSize: { x: 22 / 1024, y: 22 / 1448 },
+      points: [{ x: .25, y: .25 }, { x: .5, y: .25 }, { x: .25, y: .25 }],
+    });
+    const live = lineTo.mock.calls.slice();
+    expect(live).toEqual([[512, 362], [256, 362]]);
+    lineTo.mockClear();
+    rect.mockReturnValue(new DOMRect(0, 0, 512, 724));
+    view.rerender(<PDFViewer {...props} drawings={{ 1: paths }} />);
+    expect(scale).toHaveBeenCalledWith(.5, .5);
+    expect(lineTo.mock.calls).toEqual(live);
+    expect(quadraticCurveTo).not.toHaveBeenCalled();
+    const legacy = JSON.stringify({ mode: "eraser", width: 22, points: JSON.parse(paths[0]).points });
+    view.rerender(<PDFViewer {...props} drawings={{ 1: [legacy] }} />);
+    expect(quadraticCurveTo).toHaveBeenCalledWith(256, 181, 192, 181);
+  });
+
   it("keeps the input and drawing canvas mounted while navigating and preserves typed input", () => {
     const view = render(<PDFViewer file={file} onLoadSuccess={loaded} enableDrawing />);
     loadDocument();

@@ -18,6 +18,7 @@ import { hasGradableAttemptScore } from "@/lib/scoreUtils";
 import {
     buildCanonicalQuestionResultEvidence,
     hasCanonicalQuestionResultEvidenceAttestation,
+    snapshotQuestionResultRows,
 } from "@/lib/canonicalQuestionResultManifest";
 export { hasGradableAttemptScore } from "@/lib/scoreUtils";
 
@@ -814,7 +815,7 @@ function snapshotAttemptGradingEvidence(attempt: Attempt): AttemptGradingSnapsho
         const evidenceAttested = Array.isArray(rawResults)
             && hasCanonicalQuestionResultEvidenceAttestation(attempt, rawResults);
         const storedResults = Array.isArray(rawResults) && rawResults.length <= MAX_CANONICAL_ATTEMPT_QUESTION_RESULTS
-            ? rawResults.slice()
+            ? snapshotQuestionResultRows(rawResults)
             : undefined;
         const rawRetakeQuestionIds = rawRetake && typeof rawRetake === "object" && !Array.isArray(rawRetake)
             ? (rawRetake as NonNullable<Attempt["retake"]>).questionIds

@@ -141,7 +141,7 @@ import {
 } from "@/lib/studentHandwritingUploadRecovery";
 
 const PDFViewer = dynamic(() => import("@/components/PDFViewer"), { ssr: false });
-import { DEFAULT_CHOICE_COUNT, gradeAttempt, questionChoiceCount } from "@/types/omr";
+import { DEFAULT_CHOICE_COUNT, gradeAttempt, questionChoiceCount, withOriginalWeights } from "@/types/omr";
 import type {
     Attempt,
     Exam,
@@ -3601,7 +3601,8 @@ export default function SolvePage() {
         // Degraded/offline fallback — grades on-device with the full local exam.
         // Never used for a server-sourced session (its payload has no answers).
         const buildLocalGradedAttempt = async (input: SubmitAttemptInput): Promise<Attempt | null> => {
-            const graded = gradeAttempt(activeExamQuestions, input.answers);
+            const weightedQuestions = withOriginalWeights(activeExamQuestions, examData.questions.length, input.retake?.mode);
+            const graded = gradeAttempt(weightedQuestions, input.answers);
             const finishedAt = new Date().toISOString();
             const safeSubQuestionAnswers = sanitizeSubQuestionAnswersForQuestions(activeExamQuestions, input.subQuestionAnswers, finishedAt);
             const missingRequired = findMissingRequiredSubQuestions(activeExamQuestions, safeSubQuestionAnswers);
@@ -3641,7 +3642,7 @@ export default function SolvePage() {
                 retake: input.retake,
             };
             attemptData.questionResults = buildQuestionResults(
-                { ...examData, questions: activeExamQuestions },
+                { ...examData, questions: weightedQuestions },
                 attemptData,
             );
             return await saveLocalAttempt(attemptData) ? attemptData : null;

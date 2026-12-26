@@ -62,7 +62,7 @@ describe("student mistake notebook", () => {
                 { id: 2, selected: null, correct: 4, body: "", revision: 0 },
             ],
         });
-        expect(controls.detail).toHaveBeenCalledWith(expect.anything(), "a1", owner);
+        expect(controls.detail).toHaveBeenCalledWith(expect.anything(), "a1", owner, undefined, "notebook");
         expect(match).toHaveBeenCalledWith({ organization_id: "org", student_id: "s1", attempt_id: "a1" });
     });
 
@@ -88,6 +88,7 @@ describe("student mistake notebook", () => {
         const save = (revision: number) => studentMistakeNotebook("a1", { questionId: 1, body: "복습", revision });
         expect(await save(0)).toEqual({ status: "saved", revision: 1 });
         expect(query.insert).toHaveBeenCalledWith({ ...key, body: "복습", revision: 1 });
+        expect(controls.detail).toHaveBeenCalledWith(expect.anything(), "a1", owner, undefined, "save_note");
         expect(await save(1)).toEqual({ status: "saved", revision: 2 });
         expect(query.match).toHaveBeenCalledWith({ ...key, revision: 1 });
         expect(await save(2)).toEqual({ status: "conflict", body: "다른 탭", revision: 3 });

@@ -1,4 +1,5 @@
-import { evidencePosition } from "./questionResultBuilder";
+import { canonicalUtcTimestampMicrosecondKey as timeKey } from "./canonicalCollectionContract";
+import { evidencePosition, questionDefinitionScore } from "./questionResultBuilder";
 import {
     studentAttemptRecordFromAttempt,
     studentAttemptReviewExamFromExam,
@@ -21,11 +22,12 @@ import {
     INITIAL_CAPACITY_EXCEEDED_ERROR,
     INITIAL_OPERATIONS_LIMITS,
 } from "@/lib/initialOperationsPolicy";
-import { questionWeight, type Attempt, type Exam, type QuestionResult } from "@/types/omr";
+import type { Attempt, Exam, QuestionResult } from "@/types/omr";
 import { isRemoteAssetStoredDataRef } from "@/lib/remoteAssetContract.server";
 import {
     attestCanonicalQuestionResultEvidence,
     buildCanonicalExamDefinitionManifest,
+    hasCanonicalQuestionResultEvidenceAttestation,
 } from "@/lib/canonicalQuestionResultManifest";
 import {
     buildLearningRecommendations,
@@ -51,7 +53,7 @@ interface StudentAttemptReadQuery {
 }
 
 export interface StudentAttemptReadGatewayClient {
-    from(table: "omr_attempts" | "omr_exams"): {
+    from(table: "omr_attempts" | "omr_exams" | "omr_attempt_sessions"): {
         select(columns: string): StudentAttemptReadQuery;
     };
 }
@@ -95,6 +97,10 @@ function parseScopedAttempt(row: unknown, session: StudentServerSession, listPro
     }
 }
 
+function minimumChoices(result: QuestionResult): 4 | 5 {
+    return Math.max(result.selectedAnswer || 0, result.correctAnswer || 0) > 4 ? 5 : 4;
+}
+
 function fallbackReviewExam(attempt: Attempt): StudentAttemptReviewExam {
     return {
         id: attempt.examId,
@@ -104,7 +110,7 @@ function fallbackReviewExam(attempt: Attempt): StudentAttemptReviewExam {
             id: result.questionId,
             number: result.questionNumber,
             ...(result.answerType ? { answerType: result.answerType } : {}),
-            choices: Math.max(result.selectedAnswer || 0, result.correctAnswer || 0) > 4 ? 5 : 4,
+            choices: minimumChoices(result),
             ...(typeof result.correctAnswer === "number" ? { answer: result.correctAnswer } : {}),
             score: result.score,
             ...(result.label ? { label: result.label } : {}),
@@ -169,14 +175,14 @@ function exactCurrentQuestionMatchesSubmitted(
     current: Exam["questions"][number],
     result: QuestionResult,
     totalQuestions: number,
+    submittedChoiceCount = minimumChoices(result),
 ): boolean {
-    const submittedChoiceCount = Math.max(result.selectedAnswer || 0, result.correctAnswer || 0) > 4 ? 5 : 4;
     return current.id === result.questionId
         && current.number === result.questionNumber
         && current.answerType === result.answerType
         && (current.answerType === "numeric" || (current.choices ?? submittedChoiceCount) === submittedChoiceCount)
         && current.answer === result.correctAnswer
-        && questionWeight(current, totalQuestions) === result.score
+        && questionDefinitionScore(current, totalQuestions) === result.score
         && sameOptionalString(current.label, result.label)
         && sameOptionalString(current.tags?.subject, result.subject)
         && sameOptionalString(current.tags?.unit, result.unit)
@@ -191,6 +197,83 @@ function exactCurrentQuestionMatchesSubmitted(
         && samePdfLocation(current.pdfLocation, result.pdfLocation)
         && samePdfRegion(current.pdfRegion, result.pdfRegion)
         && samePassagePdfRegions(current.passagePdfRegions, result.passagePdfRegions);
+}
+
+// Finished sessions are short-lived. Fetch the grading questions only, never
+// checkpoint data, answer drafts, access settings, lease secrets or raw PDFs.
+const SESSION_REVIEW_COLUMNS = [
+    "organization_id", "owner_student_id", "identity_type", "status", "exam_id",
+    "attempt_id", "submitted_attempt_id", "started_at", "submitted_at", "exam_updated_at",
+    "assignment_id", "assignment_revision", "retake_source_attempt_id", "retake_mode", "allowed_question_ids",
+    "snapshot_exam:grading_snapshot->>id", "snapshot_org:grading_snapshot->>organizationId",
+    "snapshot_version:grading_snapshot->>updatedAt", "snapshot_questions:grading_snapshot->questions",
+].join(",");
+
+type SubmittedChoices = Map<number, { choices: 4 | 5 | undefined; matchesCurrent: boolean }>;
+
+async function readSubmittedChoices(
+    client: StudentAttemptReadGatewayClient, session: StudentServerSession, attempt: Attempt,
+    currentById: ReadonlyMap<number, Exam["questions"][number]>, currentVersion: string,
+): Promise<SubmittedChoices | null | undefined> {
+    const { data, error } = await client.from("omr_attempt_sessions").select(SESSION_REVIEW_COLUMNS)
+        .eq("organization_id", session.organizationId).eq("owner_student_id", session.studentId)
+        .eq("identity_type", session.identityType).eq("status", "submitted").eq("exam_id", attempt.examId)
+        .eq("attempt_id", attempt.id).eq("submitted_attempt_id", attempt.id).maybeSingle();
+    // No retained session keeps the existing review. A contradictory record
+    // must never authorize a merge from a potentially edited current paper.
+    if (error) return null;
+    if (data === null) return undefined;
+    const record = data as Record<string, unknown>;
+    const version = timeKey(record.exam_updated_at);
+    const started = timeKey(record.started_at);
+    const finished = timeKey(attempt.finishedAt);
+    const rows = attempt.questionResults!;
+    const ids = rows.map(row => row.questionId).sort((a, b) => a - b);
+    const retake = attempt.retake;
+    if (record.status !== "submitted" || record.organization_id !== session.organizationId
+        || record.owner_student_id !== session.studentId || record.identity_type !== session.identityType
+        || record.exam_id !== attempt.examId || record.attempt_id !== attempt.id || record.submitted_attempt_id !== attempt.id
+        || record.assignment_id !== (attempt.assignmentId ?? null)
+        || record.assignment_revision !== (attempt.assignmentRevision ?? null)
+        || record.retake_source_attempt_id !== (retake?.sourceAttemptId ?? null) || record.retake_mode !== (retake?.mode ?? null)
+        || !version || !started || version > started || started !== timeKey(attempt.startedAt)
+        || finished < started || timeKey(record.submitted_at) < finished
+        || record.snapshot_exam !== attempt.examId || record.snapshot_org !== session.organizationId
+        || timeKey(record.snapshot_version) !== version
+        || !Array.isArray(record.allowed_question_ids) || record.allowed_question_ids.length !== ids.length
+        || record.allowed_question_ids.some((id, index) => id !== ids[index])
+        || (retake && (retake.questionIds.length !== ids.length || retake.questionIds.some((id, index) => id !== ids[index])))) {
+        return null;
+    }
+
+    const questions = record.snapshot_questions;
+    if (!Array.isArray(questions) || questions.length > 500 || (!retake && questions.length !== rows.length)) return null;
+    const byId = new Map<number, Exam["questions"][number]>();
+    for (const question of questions) {
+        if (!Number.isSafeInteger(question?.id) || question.id < 1 || byId.has(question.id)) return null;
+        byId.set(question.id, question);
+    }
+    const submitted: SubmittedChoices = new Map();
+    for (const row of rows) {
+        const original = byId.get(row.questionId);
+        if (!original || row.attemptId !== attempt.id || row.examId !== attempt.examId
+            || row.organizationId !== session.organizationId || row.studentId !== session.studentId
+            || row.studentProfileId !== session.studentId || row.identityType !== session.identityType
+            || timeKey(row.finishedAt) !== finished
+            || row.assignmentId !== attempt.assignmentId || row.assignmentRevision !== attempt.assignmentRevision
+            || row.retakeSourceAttemptId !== retake?.sourceAttemptId || row.retakeMode !== retake?.mode
+            || (original.choices !== undefined && original.choices !== 4 && original.choices !== 5)
+            || (original.answerType !== "numeric" && original.choices === 4 && minimumChoices(row) === 5)
+            || !exactCurrentQuestionMatchesSubmitted(original, row, questions.length, original.choices)) return null;
+        const current = currentById.get(row.questionId);
+        submitted.set(row.questionId, {
+            choices: row.answerType ? undefined : original.choices,
+            matchesCurrent: version === currentVersion && !!current
+                && (row.answerType === "numeric" || current.choices === original.choices)
+                && current.explanation === original.explanation,
+        });
+    }
+    return submitted;
 }
 
 function ownedRemoteHandwritingRef(attempt: Attempt, session: StudentServerSession) {
@@ -311,6 +394,7 @@ export async function loadStudentAttemptWithGateway(
     attemptId: string,
     session: StudentServerSession,
     mayReadRecovery?: () => Promise<boolean>,
+    purpose: "detail" | "notebook" | "save_note" = "detail",
 ): Promise<StudentAttemptDetailResult> {
     const normalizedAttemptId = clean(attemptId);
     if (!normalizedAttemptId) return { status: "not_found" };
@@ -330,13 +414,13 @@ export async function loadStudentAttemptWithGateway(
     const safeAttempt = attempt ? studentAttemptRecordFromAttempt(attempt, {
         includeCanonicalEvidence: true,
     }) : null;
-    if (!attempt || !safeAttempt) {
+    if (!attempt || attempt.id !== normalizedAttemptId || !safeAttempt) {
         return { status: "service_unavailable", error: "Invalid scoped student attempt" };
     }
 
     const examResult = await client
         .from("omr_exams")
-        .select("id, organization_id, payload")
+        .select("id, organization_id, updated_at, payload")
         .eq("organization_id", session.organizationId)
         .eq("id", attempt.examId)
         .maybeSingle();
@@ -361,23 +445,39 @@ export async function loadStudentAttemptWithGateway(
             }
             const currentQuestionById = new Map(currentReviewExam.questions.map(question => [question.id, question]));
             const currentRawQuestionById = new Map(exam.questions.map(question => [question.id, question]));
-            const submittedReviewExam = fallbackReviewExam(attempt);
-            const submittedQuestionById = new Map(submittedReviewExam.questions.map(question => [question.id, question]));
+            const rows = attempt.questionResults!;
+            const submittedById = new Map(rows.map(row => [row.questionId, row]));
+            const needChoices = purpose !== "save_note" && session.kind === "student" && session.identityType === "registered"
+                && attempt.identityType === session.identityType && !attempt.questionResultsSource
+                && hasCanonicalQuestionResultEvidenceAttestation(attempt, rows)
+                && rows.some(row => !row.answerType && minimumChoices(row) === 4 && (purpose === "detail"
+                    || ((row.isWrong || row.isUnanswered) && currentQuestionById.get(row.questionId)?.explanation)));
+            const currentVersion = timeKey((examResult.data as SupabaseExamRow).updated_at);
+            const original = needChoices ? await readSubmittedChoices(
+                client, session, attempt, currentRawQuestionById, currentVersion,
+            ).catch(() => null) : undefined;
+            // Once a session is purged, a four-choice lower bound cannot
+            // distinguish an original four from an edited five. Never attach
+            // later explanations to those ambiguous rows.
+            const changedSinceStart = currentVersion > timeKey(attempt.startedAt);
+            const submittedQuestionById = new Map(reviewExam.questions.map(question => [question.id, question]));
             reviewExam = {
                 ...currentReviewExam,
                 questions: safeAttempt.questionResults.map(result => {
                     const current = currentQuestionById.get(result.questionId);
                     const currentRaw = currentRawQuestionById.get(result.questionId);
                     const submitted = submittedQuestionById.get(result.questionId)!;
+                    const row = submittedById.get(result.questionId)!;
+                    const proof = original?.get(row.questionId);
+                    const allowExplanation = original === undefined
+                        ? !(changedSinceStart && !row.answerType && minimumChoices(row) === 4)
+                        : proof?.matchesCurrent;
                     return {
                         ...submitted,
-                        id: submitted.id,
-                        number: submitted.number,
-                        ...(current?.explanation && currentRaw && exactCurrentQuestionMatchesSubmitted(
-                            currentRaw,
-                            attempt.questionResults!.find(row => row.questionId === result.questionId)!,
-                            exam.questions.length,
-                        ) ? { explanation: current.explanation } : {}),
+                        ...(proof?.choices ? { choices: proof.choices } : {}),
+                        ...(allowExplanation && current?.explanation && currentRaw
+                            && exactCurrentQuestionMatchesSubmitted(currentRaw, row, exam.questions.length, proof?.choices)
+                            ? { explanation: current.explanation } : {}),
                         ...(typeof result.correctAnswer === "number"
                             ? { answer: result.correctAnswer }
                             : {}),
