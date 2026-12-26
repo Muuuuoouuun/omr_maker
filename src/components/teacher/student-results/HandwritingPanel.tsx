@@ -44,6 +44,7 @@ interface HandwritingPanelProps {
     onFeedbackPolicyChange(patch: Partial<FeedbackDownloadPolicy>): void;
     feedbackNotice: string;
     feedbackSaving: boolean;
+    isDemo?: boolean;
     saveBlocked?: boolean;
     onSaveFeedback(returnAfterSave: boolean): Promise<void>;
     onDownloadHandwriting(): void;
@@ -114,6 +115,7 @@ export default function HandwritingPanel({
     onFeedbackPolicyChange,
     feedbackNotice,
     feedbackSaving,
+    isDemo = false,
     saveBlocked,
     onSaveFeedback,
     onDownloadHandwriting,
@@ -124,7 +126,7 @@ export default function HandwritingPanel({
     const feedback = loadedFeedback?.attemptId === attempt.id ? loadedFeedback : null;
     const feedbackReturned = feedback?.status === "returned";
     const guest = !!attempt.guestId || !!attempt.studentId?.startsWith("guest:");
-    const canEdit = feedback?.status === "draft" && !guest;
+    const canEdit = !isDemo && feedback?.status === "draft" && !guest;
     const editable = canEdit && !feedbackSaving;
 
     const handwriting = attempt.handwriting;

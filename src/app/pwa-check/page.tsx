@@ -1554,7 +1554,8 @@ export default function PwaCheckPage() {
             ) : null}
           </section>
 
-          <details
+          {/* A native disclosure can be opened before hydration. Render it with its client diagnostics. */}
+          {snapshot && <details
             className="pwa-check-diagnostics"
             data-testid="pwa-advanced-diagnostics"
             style={{
@@ -2120,7 +2121,7 @@ export default function PwaCheckPage() {
           </section>
 
             </div>
-          </details>
+          </details>}
 
           <footer style={{ display: "grid", gap: "0.7rem", gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
             <Link

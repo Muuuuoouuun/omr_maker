@@ -22,6 +22,7 @@ export interface CurrentExamAnalyticsData {
 }
 
 interface AnalyticsPanelProps {
+    isDemo?: boolean;
     attempt: Attempt;
     exam?: Exam;
     data: CurrentExamAnalyticsData | null;
@@ -90,6 +91,7 @@ function BehaviorSignals({ behavior }: { behavior: AttemptBehaviorSummary }) {
 }
 
 export default function AnalyticsPanel({
+    isDemo = false,
     attempt,
     exam,
     data,
@@ -147,9 +149,9 @@ export default function AnalyticsPanel({
                                     {group.questionNumbers.join(", ")}번 · 오답/미답 {group.wrongCount}/{group.totalCount}
                                 </p>
                                 <p style={{ margin: "0.3rem 0 0", fontSize: "0.76rem", lineHeight: 1.5 }}>{group.reason || group.recommendedAction}</p>
-                                <Link href={buildRetakeHref(attempt.examId, group.sourceAttemptId, group.retakeQuestionIds, group.retakeMode, { labels: group.retakeLabels, concepts: group.retakeConcepts })} className="btn btn-secondary" style={{ marginTop: "0.6rem", fontSize: "0.76rem", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                                {!isDemo && <Link href={buildRetakeHref(attempt.examId, group.sourceAttemptId, group.retakeQuestionIds, group.retakeMode, { labels: group.retakeLabels, concepts: group.retakeConcepts })} className="btn btn-secondary" style={{ marginTop: "0.6rem", fontSize: "0.76rem", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
                                     <Repeat2 size={14} aria-hidden="true" /> 유형 재시험
-                                </Link>
+                                </Link>}
                             </article>
                         ))}
                     </div>
@@ -174,7 +176,9 @@ export default function AnalyticsPanel({
                 <div className={styles.sectionHeading}>
                     <h2 id="retake-action-title">추천 재시험</h2>
                 </div>
-                {data.retakeQuestionIds.length > 0 ? (
+                {isDemo && data.retakeQuestionIds.length > 0 ? (
+                    <p className={styles.emptyText}>데모에서는 추천 문항만 확인할 수 있습니다.</p>
+                ) : data.retakeQuestionIds.length > 0 ? (
                     <Link href={buildRetakeHref(attempt.examId, attempt.id, data.retakeQuestionIds, "wrong")} className="btn btn-primary" style={{ width: "100%", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.4rem" }}>
                         <Repeat2 size={16} aria-hidden="true" /> 오답만 재시험 링크
                     </Link>

@@ -405,11 +405,12 @@ export default function ExamAnalyticsTab({
     const lastAppliedInitialExamIdRef = useRef<string | undefined>(initialExamId);
     const advancedAnalyticsEnabled = hasPlanEntitlement(currentPlan, "advancedAnalytics");
     const retakeAssignmentsEnabled = hasPlanEntitlement(currentPlan, "retakeAssignments");
-    const remindersEnabled = hasPlanEntitlement(currentPlan, "reminders");
+    const remindersEnabled = !isDemo && hasPlanEntitlement(currentPlan, "reminders");
     const kakaoProviderReadiness = useMemo(() => getKakaoProviderReadiness(), []);
     const sampleStatusCopy = examAnalyticsSampleStatusNote(sampleStatus);
 
     useEffect(() => {
+        if (isDemo) return;
         const timer = window.setTimeout(() => {
             try {
                 setKakaoReviews(readKakaoCandidateReviews(localStorage));
@@ -420,7 +421,7 @@ export default function ExamAnalyticsTab({
             }
         }, 0);
         return () => window.clearTimeout(timer);
-    }, []);
+    }, [isDemo]);
 
     // Handle click outside to close dropdown
     useEffect(() => {
@@ -2056,6 +2057,7 @@ export default function ExamAnalyticsTab({
                                         <PremiumActionLink
                                             enabled={remindersEnabled}
                                             href={candidate.href}
+                                            unavailableReason={isDemo ? "데모 · 읽기 전용" : undefined}
                                             className="btn btn-secondary"
                                             lockedTitle="Pro 이상에서 카카오 후보를 검토하고 큐 대기 기록을 관리할 수 있습니다. 실제 메시지는 발송하지 않습니다."
                                             style={{ fontSize: '0.74rem', padding: '0.38rem 0.68rem', whiteSpace: 'nowrap', justifySelf: 'end', textAlign: 'center' }}

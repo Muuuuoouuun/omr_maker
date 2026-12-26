@@ -64,6 +64,7 @@ export default function ExamDetailPage() {
     const [sortKey, setSortKey] = useState<SortKey>("finishedAt");
     const [sortDir, setSortDir] = useState<SortDir>("desc");
     const [mobileResultLimit, setMobileResultLimit] = useState(MOBILE_RESULT_BATCH_SIZE);
+    const [isDemo, setIsDemo] = useState(false);
     const [reportingMode, setReportingMode] = useState<ReportingMode>("unavailable");
     const [reportingAggregate, setReportingAggregate] = useState<TeacherAttemptAggregate | null>(null);
     const [isExportingCsv, setIsExportingCsv] = useState(false);
@@ -85,7 +86,9 @@ export default function ExamDetailPage() {
             // Showcase exams are deterministic, display-only fixtures. Resolve them
             // only for the active showcase identity and only from the fixture's
             // explicit id allow-list; real teacher reads remain fail-closed.
-            if (shouldUseDemoData(readTeacherSession())) {
+            const showcase = shouldUseDemoData(readTeacherSession());
+            setIsDemo(showcase);
+            if (showcase) {
                 const demo = buildDemoDashboardData();
                 const demoExam = demo.exams.find(candidate => candidate.id === id);
                 if (cancelled) return;
@@ -555,14 +558,14 @@ export default function ExamDetailPage() {
                             }} />
                         </div>
                     </div>
-                    <Link
+                    {isDemo ? <span>데모 · 읽기 전용</span> : <Link
                         href={`/create?edit=${exam.id}`}
                         className="btn btn-primary"
                         style={{ fontSize: '0.85rem', padding: '0.5rem 0.95rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', whiteSpace: 'nowrap' }}
                     >
                         <PenLine size={15} />
                         해설 작성
-                    </Link>
+                    </Link>}
                 </section>
 
                 {/* Students Table */}

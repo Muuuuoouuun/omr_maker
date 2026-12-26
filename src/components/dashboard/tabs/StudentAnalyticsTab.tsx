@@ -861,7 +861,9 @@ export default function StudentAnalyticsTab({
                                                 <div style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--foreground)' }}>{exam.title}</div>
                                                 <div style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>배포일: {formatKoreanDate(exam.createdAt)}</div>
                                             </div>
-                                            {remindersEnabled ? (
+                                            {isDemo ? (
+                                                <span>데모 · 읽기 전용</span>
+                                            ) : remindersEnabled ? (
                                                 <button
                                                     type="button"
                                                     onClick={() => toggleReminderQueue(exam.id)}

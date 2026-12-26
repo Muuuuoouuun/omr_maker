@@ -793,7 +793,7 @@ export default function TeacherAttemptPage() {
     };
 
     const saveFeedback = async (returnAfterSave = false) => {
-        if (!attempt) return;
+        if (!attempt || demoAttemptId === attempt.id) return;
         if (feedbackSaving || pendingNotes.length || feedbackLoadFailed || feedback?.status !== "draft"
             || attempt.guestId || attempt.studentId?.startsWith("guest:")) return;
         const targetAttemptId = attempt.id;
@@ -1158,6 +1158,7 @@ export default function TeacherAttemptPage() {
                             />
                         ) : activeView === "analytics" ? (
                             <AnalyticsPanel
+                                isDemo={demoAttemptId === attempt.id}
                                 attempt={attempt}
                                 exam={exam ?? undefined}
                                 data={analytics ? {
@@ -1170,6 +1171,7 @@ export default function TeacherAttemptPage() {
                             />
                         ) : activeView === "handwriting" ? (
                             <HandwritingPanel
+                                isDemo={demoAttemptId === attempt.id}
                                 attempt={attempt}
                                 handwritingArchiveEnabled={handwritingArchiveEnabled}
                                 feedbackMarkupEnabled={feedbackMarkupEnabled}
@@ -1224,7 +1226,7 @@ export default function TeacherAttemptPage() {
                                             setFeedbackNotice("");
                                         },
                                         comments: feedback.questionComments,
-                                        readOnly: feedback.status !== "draft",
+                                        readOnly: demoAttemptId === attempt.id || feedback.status !== "draft",
                                         busy: feedbackSaving,
                                         notice: feedbackNotice,
                                         save: saveFeedback,

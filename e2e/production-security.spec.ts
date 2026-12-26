@@ -120,6 +120,10 @@ test("production showcase button preserves exact read-only mockup authority", as
     await page.getByRole("button", { name: "시험별 분석 보기", exact: true }).first().click();
     await expect(page.getByText("취약 문항 보기", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('a[href^="/solve/mock"]')).toHaveCount(0);
+    await page.getByRole("tab", { name: "운영", exact: true }).click();
+    await expect(page.getByText("카카오 후보 검토", { exact: true })).toBeVisible();
+    await expect(page.locator('a[href^="/solve/mock"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="kakao-review-"] button:enabled, button[data-testid^="kakao-review-"]:enabled')).toHaveCount(0);
     await page.goto("/create", { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(/\/teacher\/dashboard\?showcase=1$/, { timeout: 15_000 });
 });
