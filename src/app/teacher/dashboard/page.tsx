@@ -1247,7 +1247,9 @@ function TeacherDashboard() {
             ? "fresh_mutable"
             : "unavailable";
     const dashboardAllowsAnalysis = teacherDataCapability === "fresh_mutable" && dashboardLoadState.state === "loaded_data";
-    const dashboardAllowsMutations = teacherDataCapability === "fresh_mutable"
+    const createHref = isMockupAccount ? "/intro#feature-create" : "/create";
+    const createLabel = isMockupAccount ? "출제 방법 보기" : "시험 만들기";
+    const dashboardAllowsMutations = !isMockupAccount && teacherDataCapability === "fresh_mutable"
         && (dashboardLoadState.state === "loaded_data" || dashboardLoadState.state === "loaded_empty");
     const isRealDashboardEmpty = dashboardLoadState.state === "loaded_empty"
         && !isMockupAccount
@@ -1358,9 +1360,9 @@ function TeacherDashboard() {
                         <LayoutDashboard size={20} aria-hidden="true" />
                         <span>대시보드</span>
                     </button>
-                    {(isMockupAccount || dashboardAllowsMutations) && <Link href="/create">
+                    {(isMockupAccount || dashboardAllowsMutations) && <Link href={createHref}>
                         <FilePlus2 size={20} aria-hidden="true" />
-                        <span>시험 만들기</span>
+                        <span>{createLabel}</span>
                     </Link>}
                     {(isMockupAccount || dashboardAllowsAnalysis) && <>
                     <button type="button" aria-current={activeTab === "exam" ? "page" : undefined} onClick={() => applyTab("exam", selectedExamIdForAnalytics)}>
@@ -1419,10 +1421,10 @@ function TeacherDashboard() {
                         </p>
                     </div>
                     <div className="dashboard-welcome-actions">
-                        {dashboardAllowsMutations && (
-                            <Link href="/create" className="dashboard-create-button">
+                        {(isMockupAccount || dashboardAllowsMutations) && (
+                            <Link href={createHref} className="dashboard-create-button">
                                 <FilePlus2 size={19} aria-hidden="true" />
-                                시험 만들기
+                                {createLabel}
                             </Link>
                         )}
                     {!isMockupAccount && <div className="dashboard-welcome-status">
@@ -1787,6 +1789,7 @@ function TeacherDashboard() {
                             initialExamId={selectedExamIdForAnalytics}
                             currentPlan={isMockupAccount ? "academy" : currentPlan}
                             sampleStatus={detailedAttemptSampleStatus}
+                            isDemo={dataMode === "demo"}
                             canonicalAnalyticsSnapshots={dataMode === "real" ? detailedAnalyticsSnapshots : undefined}
                         />
                     )}
@@ -1797,6 +1800,7 @@ function TeacherDashboard() {
                             rosterStudents={rosterStudents}
                             rosterGroups={rosterGroups}
                             currentPlan={isMockupAccount ? "academy" : currentPlan}
+                            isDemo={dataMode === "demo"}
                             canonicalAnalyticsSnapshots={dataMode === "real" ? detailedAnalyticsSnapshots : undefined}
                         />
                     )}

@@ -5,6 +5,8 @@ import CsatImportPanel from "./CsatImportPanel";
 import { isCsatNumeric, pdfTextItems } from "@/lib/csatImport";
 import { withEvidenceCoordinates } from "@/lib/questionResultBuilder";
 import NumericAnswer from "@/components/NumericAnswer";
+import "./authoring.css";
+import QuestionLabels from "./QuestionLabels";
 import ExamSetupPanel from "./ExamSetupPanel";
 import { applyExamSetupPreset, applyMixedPointScores, ambiguousQuestionPages, EXAM_SETUP_PRESETS, invalidateChangedPdfAnalyses, mergeQuestionPdfPlacements, parseNumberSelection, questionIdentity, questionPdfSourceChanged, type ExamSetupPreset } from "./examSetup";
 import { normalizeExamAuthoringSettings } from "@/lib/examAuthoringSettings";
@@ -75,7 +77,7 @@ import { secureRandomId } from "@/utils/ids";
 import { isPdfFileByMagic, uploadTeacherPdfDirect } from "@/lib/directTeacherAssetUpload.client";
 import { createEditorRouteGenerationController } from "@/lib/editorRouteGeneration";
 import { validateExamDraft } from "@/lib/examValidation";
-import { applyFastAnswers, parseFastAnswerInput } from "@/lib/fastAnswerInput";
+import { applyFastAnswers, editFastAnswer, parseFastAnswerInput } from "@/lib/fastAnswerInput";
 import { buildSolveShareUrl, isShareUrlReachableByStudents } from "@/lib/shareLink";
 import type { DistributionShareResultLike } from "@/lib/distributionInviteRotation";
 import type {
@@ -435,6 +437,7 @@ interface EditorDraft extends EditorDraftAssets {
 }
 
 interface HistorySnapshot {
+    fastAnswerState: { slot: string; value: string; appliedLength: number };
     authoringSettings?: Exam["authoringSettings"];
     title: string;
     questionsCount: number;
@@ -767,7 +770,6 @@ function CreateOMRPageInner() {
 
     // Interaction State
     const [selectedQuestionId, setSelectedQuestionId] = useState<number | null>(null);
-    const [customLabel, setCustomLabel] = useState("");
     const [labelBatch, setLabelBatch] = useState<LabelBatchState>({
         start: 1,
         end: 20,
@@ -783,7 +785,7 @@ function CreateOMRPageInner() {
     // Validation
     const [fastAnswerState, setFastAnswerState] = useState({ slot: editorDraftSlot, value: "", appliedLength: 0 });
     const fastAnswer = fastAnswerState.slot === editorDraftSlot ? fastAnswerState.value : "";
-    const fastAnswerResult = parseFastAnswerInput(fastAnswer, questions);
+    const fastAnswerResult = useMemo(() => parseFastAnswerInput(fastAnswer, questions), [fastAnswer, questions]);
     const fastAnswerError = fastAnswerResult.ok ? "" : fastAnswerResult.message;
     const setFastAnswer = useCallback((value: string) => {
         setFastAnswerState({ slot: editorDraftSlot, value, appliedLength: 0 });
@@ -813,7 +815,6 @@ function CreateOMRPageInner() {
                 Math.min(1, paneWidth / PREVIEW_SCALE_REFERENCE_WIDTH),
             );
             previewPane.style.setProperty("--create-preview-scale", scale.toFixed(5));
-            previewPane.style.setProperty("--create-preview-content-width", `${(100 / scale).toFixed(5)}%`);
         };
 
         syncPreviewScale();
@@ -1385,7 +1386,6 @@ function CreateOMRPageInner() {
         setSubQuestionBatchRange({ start: 1, end: routeDefaults.questions });
         setSubQuestionSpecific('');
         setSelectedQuestionId(null);
-        setCustomLabel("");
         setLabelBatch({
             start: 1,
             end: routeDefaults.questions,
@@ -1671,9 +1671,9 @@ function CreateOMRPageInner() {
 
     // ─── History snapshotting (push PREVIOUS state onto undo stack) ──
     const snapshotCurrent = useCallback((): HistorySnapshot => ({
-        title, questionsCount, columns, questions,
+        title, questionsCount, columns, questions, fastAnswerState,
         defaultChoices, durationMin, startAt, endAt, authoringSettings,
-    }), [title, questionsCount, columns, questions, defaultChoices, durationMin, startAt, endAt, authoringSettings]);
+    }), [title, questionsCount, columns, questions, fastAnswerState, defaultChoices, durationMin, startAt, endAt, authoringSettings]);
 
     useEffect(() => {
         if (!hasHydratedRef.current) return;
@@ -1704,6 +1704,7 @@ function CreateOMRPageInner() {
         setQuestionsCount(snap.questionsCount);
         setColumns(snap.columns);
         setQuestions(snap.questions);
+        setFastAnswerState(snap.fastAnswerState);
         setDefaultChoices(snap.defaultChoices);
         setDurationMin(snap.durationMin);
         setTargetTotalScore(snap.authoringSettings?.targetTotalScore ?? "");
@@ -2033,16 +2034,6 @@ function CreateOMRPageInner() {
         });
     };
 
-    const toggleLabel = (label: string) => {
-        if (selectedQuestionId === null) return;
-        const shouldRemember = selectedQuestion?.label !== label;
-        setQuestions(prev => prev.map(q => {
-            if (q.id !== selectedQuestionId) return q;
-            return { ...q, label: label === q.label ? undefined : label };
-        }));
-        if (shouldRemember) rememberLabelUsage({ labels: [label] });
-    };
-
     const setLabelBatchRange = (start: number, end: number) => {
         const safeStart = Math.min(Math.max(Math.floor(start) || 1, 1), Math.max(questionsCount, 1));
         const safeEnd = Math.min(Math.max(Math.floor(end) || safeStart, 1), Math.max(questionsCount, 1));
@@ -2061,13 +2052,13 @@ function CreateOMRPageInner() {
         setLabelBatchRange(selectedQuestion.number, selectedQuestion.number);
     };
 
-    const applyBatchLabels = (onlyEmpty = false) => {
-        const start = Math.max(1, Math.min(labelBatch.start, labelBatch.end));
-        const end = Math.min(questionsCount, Math.max(labelBatch.start, labelBatch.end));
-        const label = labelBatch.label.trim();
-        const unit = labelBatch.unit.trim();
-        const concept = labelBatch.concept.trim();
-        const difficulty = labelBatch.difficulty || undefined;
+    const applyBatchLabels = (onlyEmpty = false, batch: LabelBatchState = labelBatch) => {
+        const start = Math.max(1, Math.min(batch.start, batch.end));
+        const end = Math.min(questionsCount, Math.max(batch.start, batch.end));
+        const label = batch.label.trim();
+        const unit = batch.unit.trim();
+        const concept = batch.concept.trim();
+        const difficulty = batch.difficulty || undefined;
 
         if (!label && !unit && !concept && !difficulty) {
             toast.info("적용할 라벨 없음", "유형/단원/개념/난이도 중 하나를 입력하세요.");
@@ -2077,23 +2068,20 @@ function CreateOMRPageInner() {
         let applied = 0;
         const nextQuestions = questions.map(q => {
             if (q.number < start || q.number > end) return q;
-            if (onlyEmpty && (q.label || q.tags?.concept)) return q;
-
-            const nextTags = { ...(q.tags || {}) };
-            if (unit) nextTags.unit = unit;
-            if (concept) nextTags.concept = concept;
-            if (difficulty) nextTags.difficulty = difficulty;
+            const nextLabel = label && (!onlyEmpty || !q.label?.trim()) ? label : q.label;
+            const nextTags = { ...q.tags };
+            if (unit && (!onlyEmpty || !nextTags.unit?.trim())) nextTags.unit = unit;
+            if (concept && (!onlyEmpty || !nextTags.concept?.trim())) nextTags.concept = concept;
+            if (difficulty && (!onlyEmpty || !nextTags.difficulty)) nextTags.difficulty = difficulty;
+            if (nextLabel === q.label && nextTags.unit === q.tags?.unit &&
+                nextTags.concept === q.tags?.concept && nextTags.difficulty === q.tags?.difficulty) return q;
 
             applied += 1;
-            return {
-                ...q,
-                label: label || q.label,
-                tags: Object.keys(nextTags).length > 0 ? nextTags : undefined,
-            };
+            return { ...q, label: nextLabel, tags: Object.keys(nextTags).length ? nextTags : undefined };
         });
 
         if (applied === 0) {
-            toast.info("적용된 문항 없음", "선택한 범위에 빈 라벨 문항이 없습니다.");
+            toast.info("적용된 문항 없음", "선택한 범위에 변경할 항목이 없습니다.");
             return;
         }
 
@@ -2102,22 +2090,28 @@ function CreateOMRPageInner() {
         toast.success("문항 라벨 적용됨", `${start}~${end}번 ${applied}개 문항을 업데이트했습니다.`);
     };
 
+    const editAnswer = (questionId: number, answer: number) => {
+        const index = questions.findIndex(q => q.id === questionId);
+        if (index < 0) return;
+        if (fastAnswer && index < fastAnswerState.appliedLength) {
+            const value = editFastAnswer(fastAnswer, index, answer, hasNumeric);
+            if (fastAnswerResult.ok || !parseFastAnswerInput(value, questions).ok) {
+                setFastAnswerState(previous => ({ ...previous, value }));
+            } else {
+                setFastAnswer("");
+                toast.info("개별 정답 적용", "오류가 있는 연속 입력은 적용하지 않았습니다. 되돌리기로 복원할 수 있습니다.");
+            }
+        }
+        setQuestions(prev => prev.map(q => q.id === questionId ? { ...q, answer: answer || undefined } : q));
+    };
+
     const setAnswer = (answer: number) => {
-        if (selectedQuestionId === null) return;
-        setQuestions(prev => prev.map(q =>
-            q.id === selectedQuestionId
-                ? { ...q, answer: answer || undefined }
-                : q
-        ));
+        if (selectedQuestionId !== null) editAnswer(selectedQuestionId, answer);
     };
 
     const setScore = (score: number) => {
-        if (selectedQuestionId === null) return;
-        setQuestions(prev => prev.map(q =>
-            q.id === selectedQuestionId
-                ? { ...q, score: score }
-                : q
-        ));
+        if (!Number.isFinite(score) || score < 0) return;
+        updateSelectedQuestion(q => ({ ...q, score }));
     };
 
     const requestSetupPreset = (preset: ExamSetupPreset) => {
@@ -2168,9 +2162,7 @@ function CreateOMRPageInner() {
 
     const handleOMRAnswerClick = (qId: number, answer: number) => {
         setSelectedQuestionId(qId);
-        setQuestions(prev => prev.map(q =>
-            q.id === qId ? { ...q, answer: answer || undefined } : q
-        ));
+        editAnswer(qId, answer);
     };
 
     // Guard: reducing question count may destroy answered questions.
@@ -3548,7 +3540,7 @@ function CreateOMRPageInner() {
                     <div className="create-settings-sticky-summary">
                         <div style={{ minWidth: 0 }}>
                             <h2 style={{ fontSize: '1.08rem', marginBottom: '0.18rem', fontWeight: 900, lineHeight: 1.2 }}>
-                                설정
+                                시험 설정
                             </h2>
                             <div style={{ fontSize: '0.72rem', color: 'var(--muted)', fontWeight: 700 }}>
                                 {editId ? '시험 편집' : '새 시험'} · {questionsCount}문항 · {defaultChoices}지선다
@@ -3615,6 +3607,152 @@ function CreateOMRPageInner() {
                     </div>
 
                     <div className="create-settings-content" style={{ zoom: settingsZoom } as CSSProperties & { zoom: number }}>
+                    <div className="authoring-tools">
+                        <label htmlFor="create-exam-title">시험 제목</label>
+                        <input
+                            id="create-exam-title"
+                            type="text"
+                            aria-label="시험 제목"
+                            value={title}
+                            onChange={(e) => setTitle(e.target.value)}
+                            className="input-field"
+                            style={{ width: '100%', padding: '0.6rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--background)' }}
+                        />
+                        <div className="create-compact-control-row" style={{ marginBottom: '0.75rem' }}>
+                            <div className="create-compact-control-label">
+                                <span>문항 수</span>
+                            </div>
+                            <div style={{ minWidth: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 4.25rem', gap: '0.35rem' }}>
+                                <div
+                                    className="create-count-buttons"
+                                    style={{ gridTemplateColumns: 'repeat(6, minmax(0, 2.15rem))', gap: '0.25rem', justifyContent: 'start', alignSelf: 'center' }}
+                                >
+                                    {[20, 25, 30, 40, 45, 50].map(count => (
+                                        <button
+                                            key={count}
+                                            type="button"
+                                            className={`btn ${questionsCount === count ? 'btn-primary' : 'btn-secondary'}`}
+                                            style={{ minWidth: 0, minHeight: 34, padding: '0.28rem 0.12rem', fontSize: '0.72rem' }}
+                                            disabled={!initialDefaultsReady}
+                                            onClick={() => {
+                                                setQuestionCountNotice("");
+                                                setQuestionCountInput(String(count));
+                                                handleQuestionCountChange(count);
+                                            }}
+                                        >
+                                            {count}
+                                        </button>
+                                    ))}
+                                </div>
+                                <input
+                                    type="number"
+                                    min={MIN_QUESTION_COUNT}
+                                    max={MAX_QUESTION_COUNT}
+                                    step={1}
+                                    inputMode="numeric"
+                                    aria-label="문항 수 직접 입력"
+                                    aria-describedby={showQuestionCountNotice ? "question-count-notice" : undefined}
+                                    title={`${MIN_QUESTION_COUNT}~${MAX_QUESTION_COUNT}문항 직접 입력`}
+                                    value={questionCountInput}
+                                    disabled={!initialDefaultsReady}
+                                    onChange={event => {
+                                        setQuestionCountNotice("");
+                                        setQuestionCountInput(event.target.value);
+                                    }}
+                                    onBlur={commitQuestionCountInput}
+                                    onKeyDown={event => {
+                                        if (event.key !== 'Enter') return;
+                                        event.preventDefault();
+                                        commitQuestionCountInput();
+                                    }}
+                                    className="input-field"
+                                    style={{ width: '100%', minWidth: 0, minHeight: 44, padding: '0.42rem 0.35rem', textAlign: 'center', fontWeight: 850 }}
+                                />
+                            </div>
+                            {showQuestionCountNotice && (
+                                <p
+                                    id="question-count-notice"
+                                    role="status"
+                                    style={{ gridColumn: '1 / -1', margin: 0, fontSize: 'var(--type-caption)', color: 'var(--text-warning)', wordBreak: 'keep-all' }}
+                                >
+                                    {questionCountNotice}
+                                </p>
+                            )}
+                        </div>
+
+                        <div className="create-compact-control-row choice-row">
+                            <div className="create-compact-control-label">
+                                <span>선택지 수</span>
+                            </div>
+                            <div className="create-choice-buttons">
+                                <button
+                                    className={`btn ${defaultChoices === 5 ? 'btn-primary' : 'btn-secondary'}`}
+                                    style={{ padding: '0.5rem 0.35rem' }}
+                                    disabled={!initialDefaultsReady}
+                                    onClick={() => handleDefaultChoicesChange(5)}
+                                >
+                                    5지선다
+                                </button>
+                                <button
+                                    className={`btn ${defaultChoices === 4 ? 'btn-primary' : 'btn-secondary'}`}
+                                    style={{ padding: '0.5rem 0.35rem' }}
+                                    disabled={!initialDefaultsReady}
+                                    onClick={() => handleDefaultChoicesChange(4)}
+                                >
+                                    4지선다
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="create-section-label">
+                            <label htmlFor="create-fast-answers">빠른 정답 입력</label>
+                            {questions.some((q, i) => q.answer !== undefined && i >= fastAnswerState.appliedLength) && (
+                                <button type="button" className="resume-key" disabled={!!fastAnswerError}
+                                    onClick={() => {
+                                        const length = questions.findLastIndex(q => q.answer !== undefined) + 1;
+                                        const value = questions.slice(0, length).map(q => q.answer ?? "-").join(hasNumeric ? " " : "");
+                                        setFastAnswerState({ slot: editorDraftSlot, value, appliedLength: length });
+                                        document.getElementById("create-fast-answers")?.focus();
+                                    }}>기존 답 이어쓰기</button>
+                            )}
+                            <span className="hint">{designSummary.answered}/{questionsCount} 정답</span>
+                        </div>
+                        <input
+                            id="create-fast-answers"
+                            type="text"
+                            aria-label="빠른 정답 입력"
+                            aria-invalid={Boolean(fastAnswerError)}
+                            aria-describedby={`create-fast-answer-help${fastAnswerError ? ' create-fast-answer-error' : ''}`}
+                            placeholder={hasNumeric ? "문항별로 공백을 넣으세요" : defaultChoices === 4 ? "예: 3124..." : "예: 31251..."}
+                            value={fastAnswer}
+                            autoComplete="off"
+                            inputMode={hasNumeric ? "text" : "numeric"}
+                            onKeyDown={event => {
+                                if (event.key !== "Enter" || event.nativeEvent.isComposing || fastAnswerError) return;
+                                event.preventDefault();
+                                settingsSidebarRef.current?.querySelector<HTMLInputElement>(".question-labels input[data-label]")?.focus();
+                            }}
+                            disabled={!initialDefaultsReady}
+                            onChange={handleFastAnswerChange}
+                            className="input-field code-entry-input"
+                            style={{ width: '100%', padding: '0.6rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--background)', fontSize: '1rem', letterSpacing: '2px' }}
+                        />
+                        <p id="create-fast-answer-help" style={{ fontSize: 'var(--type-caption)', color: 'var(--muted)', lineHeight: 1.5, marginTop: '0.4rem' }}>
+                            {hasNumeric ? "문항마다 공백 또는 쉼표로 구분하세요. 단답형은 1~999, 빈 문항은 0 또는 -입니다." : "숫자를 이어서 입력하세요. 빈 문항은 0 또는 -"}
+                        </p>
+                        {fastAnswerError && <p id="create-fast-answer-error" role="alert" style={{ fontSize: 'var(--type-label)', color: 'var(--error)', lineHeight: 1.5, marginTop: '0.4rem' }}>{fastAnswerError}</p>}
+                        <QuestionLabels key={editorDraftSlot}
+                            questions={questions} selectedId={selectedQuestionId} choices={defaultChoices}
+                            select={setSelectedQuestionId} editAnswer={editAnswer} suggestions={knownLabels}
+                            editLabel={(id, label) => setQuestions(previous => previous.map(q =>
+                                q.id === id && q.label !== (label || undefined) ? { ...q, label: label || undefined } : q
+                            ))}
+                            remember={label => rememberLabelUsage({ labels: [label] })}
+                            applyRange={(start, end, label) =>
+                                applyBatchLabels(false, { start, end, label, unit: "", concept: "", difficulty: "" })}
+                            openBatch={() => scrollSettingsToAnchor("create-label-batch-anchor")}
+                        />
+                    </div>
                     <div style={{ marginBottom: '1.5rem' }}>
                         {answerKeyPdf && (
                             <div style={{ marginBottom: '1rem', padding: '0.8rem', background: 'color-mix(in srgb, var(--success) 10%, var(--surface))', borderRadius: 'var(--radius-md)', border: '1px solid color-mix(in srgb, var(--success) 28%, var(--border))', fontSize: '0.85rem' }}>
@@ -3717,20 +3855,6 @@ function CreateOMRPageInner() {
                             </div>
                         </div>}
 
-                        <div className="create-section-label">
-                            <span className="step">1</span>시험 기본
-                        </div>
-                        <p style={{ fontSize: 'var(--type-caption)', color: 'var(--muted)', lineHeight: 1.5, marginBottom: '0.75rem' }}>PDF 없이 OMR부터 만들 수 있습니다. 제목·문항 수를 확인한 뒤 정답을 입력하세요. 라벨·필기 영역은 나중에 보강해도 됩니다.</p>
-                        <label htmlFor="create-exam-title" style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem', fontWeight: 500 }}>시험 제목</label>
-                        <input
-                            id="create-exam-title"
-                            type="text"
-                            aria-label="시험 제목"
-                            value={title}
-                            onChange={(e) => setTitle(e.target.value)}
-                            className="input-field"
-                            style={{ width: '100%', padding: '0.6rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--background)' }}
-                        />
                     </div>
 
                     <ExamSetupPanel key={editorDraftSlot}
@@ -3741,92 +3865,12 @@ function CreateOMRPageInner() {
                         onPreset={requestSetupPreset} onMixedPoints={requestMixedPoints}
                     />
 
-                    <div className="create-compact-control-row" style={{ marginBottom: '0.75rem' }}>
-                        <div className="create-compact-control-label">
-                            <span>문항 수</span>
-                        </div>
-                        <div style={{ minWidth: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 4.25rem', gap: '0.35rem' }}>
-                            <div
-                                className="create-count-buttons"
-                                style={{ gridTemplateColumns: 'repeat(6, minmax(0, 2.15rem))', gap: '0.25rem', justifyContent: 'start', alignSelf: 'center' }}
-                            >
-                                {[20, 25, 30, 40, 45, 50].map(count => (
-                                    <button
-                                        key={count}
-                                        type="button"
-                                        className={`btn ${questionsCount === count ? 'btn-primary' : 'btn-secondary'}`}
-                                        style={{ minWidth: 0, minHeight: 34, padding: '0.28rem 0.12rem', fontSize: '0.72rem' }}
-                                        disabled={!initialDefaultsReady}
-                                        onClick={() => {
-                                            setQuestionCountNotice("");
-                                            setQuestionCountInput(String(count));
-                                            handleQuestionCountChange(count);
-                                        }}
-                                    >
-                                        {count}
-                                    </button>
-                                ))}
-                            </div>
-                            <input
-                                type="number"
-                                min={MIN_QUESTION_COUNT}
-                                max={MAX_QUESTION_COUNT}
-                                step={1}
-                                inputMode="numeric"
-                                aria-label="문항 수 직접 입력"
-                                aria-describedby={showQuestionCountNotice ? "question-count-notice" : undefined}
-                                title={`${MIN_QUESTION_COUNT}~${MAX_QUESTION_COUNT}문항 직접 입력`}
-                                value={questionCountInput}
-                                disabled={!initialDefaultsReady}
-                                onChange={event => {
-                                    setQuestionCountNotice("");
-                                    setQuestionCountInput(event.target.value);
-                                }}
-                                onBlur={commitQuestionCountInput}
-                                onKeyDown={event => {
-                                    if (event.key !== 'Enter') return;
-                                    event.preventDefault();
-                                    commitQuestionCountInput();
-                                }}
-                                className="input-field"
-                                style={{ width: '100%', minWidth: 0, minHeight: 44, padding: '0.42rem 0.35rem', textAlign: 'center', fontWeight: 850 }}
-                            />
-                        </div>
-                        {showQuestionCountNotice && (
-                            <p
-                                id="question-count-notice"
-                                role="status"
-                                style={{ gridColumn: '1 / -1', margin: 0, fontSize: 'var(--type-caption)', color: 'var(--text-warning)', wordBreak: 'keep-all' }}
-                            >
-                                {questionCountNotice}
-                            </p>
-                        )}
-                    </div>
-
-                    <div className="create-compact-control-row" style={{ marginBottom: '0.9rem' }}>
-                        <div className="create-compact-control-label">
-                            <span>선택지 수</span>
-                        </div>
-                        <div className="create-choice-buttons">
-                            <button
-                                className={`btn ${defaultChoices === 5 ? 'btn-primary' : 'btn-secondary'}`}
-                                style={{ padding: '0.5rem 0.35rem' }}
-                                disabled={!initialDefaultsReady}
-                                onClick={() => handleDefaultChoicesChange(5)}
-                            >
-                                5지선다
-                            </button>
-                            <button
-                                className={`btn ${defaultChoices === 4 ? 'btn-primary' : 'btn-secondary'}`}
-                                style={{ padding: '0.5rem 0.35rem' }}
-                                disabled={!initialDefaultsReady}
-                                onClick={() => handleDefaultChoicesChange(4)}
-                            >
-                                4지선다
-                            </button>
-                        </div>
-                    </div>
-
+                            {questions.length === 30 && <button type="button" className="btn btn-secondary"
+                                onClick={() => {
+                                    setQuestions(previous => previous.map(q => isCsatNumeric(q.number)
+                                        ? { ...q, answerType: "numeric" } : q));
+                                    setFastAnswer("");
+                                }}>수능 수학 16~22 · 29~30번 단답형 적용</button>}
                     <ExamContentAnalysisPanel
                         file={pdfFile}
                         questions={questions}
@@ -3948,42 +3992,6 @@ function CreateOMRPageInner() {
                             </div>
                         </div>
 
-                        <div className="create-section-label">
-                            <span className="step">2</span>정답 · 라벨 입력
-                            <span className="hint">{designSummary.answered}/{questionsCount} 정답</span>
-                        </div>
-                        <div style={{ marginBottom: '1rem' }}>
-                            <label htmlFor="create-fast-answers" style={{ display: 'block', marginBottom: '0.4rem', fontSize: '0.9rem', fontWeight: 600, color: 'var(--primary)' }}>
-                                빠른 정답 입력 (연속 입력)
-                            </label>
-                            {questions.length === 30 && <button type="button" className="btn btn-secondary"
-                                onClick={() => {
-                                    setQuestions(previous => previous.map(q => isCsatNumeric(q.number)
-                                        ? { ...q, answerType: "numeric" } : q));
-                                    setFastAnswer("");
-                                }}>수능 수학 16~22 · 29~30번 단답형 적용</button>}
-                            <input
-                                id="create-fast-answers"
-                                type="text"
-                                aria-label="빠른 정답 입력"
-                                aria-invalid={Boolean(fastAnswerError)}
-                                aria-describedby={`create-fast-answer-help${fastAnswerError ? ' create-fast-answer-error' : ''}`}
-                                placeholder={hasNumeric ? "문항별로 공백을 넣으세요" : defaultChoices === 4 ? "예: 3124..." : "예: 31251..."}
-                                value={fastAnswer}
-                                disabled={!initialDefaultsReady}
-                                onChange={handleFastAnswerChange}
-                                className="input-field code-entry-input"
-                                style={{ width: '100%', padding: '0.6rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--background)', fontSize: '1rem', letterSpacing: '2px' }}
-                            />
-                            <p id="create-fast-answer-help" style={{ fontSize: 'var(--type-caption)', color: 'var(--muted)', lineHeight: 1.5, marginTop: '0.4rem' }}>
-                                {hasNumeric ? "문항마다 공백 또는 쉼표로 구분하세요. 단답형은 1~999, 빈 문항은 0 또는 -입니다." : "1번부터 순서대로 바로 적용됩니다. 빈 문항은 0 또는 -를 넣으세요. 예: 12-45는 3번을 비웁니다. 공백·쉼표·줄바꿈도 사용할 수 있습니다."}
-                            </p>
-                            {fastAnswerError && <p id="create-fast-answer-error" role="alert" style={{ fontSize: 'var(--type-label)', color: 'var(--error)', lineHeight: 1.5, marginTop: '0.4rem' }}>{fastAnswerError}</p>}
-                            <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: '0.3rem' }}>
-                                {hasNumeric ? "1번부터 순서대로 바로 적용됩니다." : `1~${defaultChoices}의 숫자를 입력하면 문항 순서대로 정답이 즉시 반영됩니다.`}
-                            </div>
-                        </div>
-
                         <div className="create-question-quick-card">
                             <div className="create-question-quick-header">
                                 <div>
@@ -4043,7 +4051,7 @@ function CreateOMRPageInner() {
                                                 min="0"
                                                 step="0.5"
                                                 aria-label="선택 문항 직접 배점"
-                                                value={selectedQuestion.score || ""}
+                                                value={selectedQuestion.score ?? ""}
                                                 onChange={(e) => {
                                                     const val = parseFloat(e.target.value);
                                                     if (!Number.isNaN(val)) setScore(val);
@@ -4052,23 +4060,6 @@ function CreateOMRPageInner() {
                                         </div>
                                     </div>
 
-                                    <div className="create-question-quick-row" aria-label="선택 문항 라벨">
-                                        <span>라벨</span>
-                                        <div className="create-question-label-buttons">
-                                            {knownLabelCandidates.slice(0, 8).map(candidate => (
-                                                <button
-                                                    key={candidate.label}
-                                                    type="button"
-                                                    className={selectedQuestion.label === candidate.label ? "is-active" : ""}
-                                                    onClick={() => toggleLabel(candidate.label)}
-                                                    aria-pressed={selectedQuestion.label === candidate.label}
-                                                    title={`${candidate.label} · ${labelCandidateSourceLabel(candidate.source)} 후보`}
-                                                >
-                                                    {candidate.label}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
                                 </div>
                             ) : (
                                 <div className="create-question-quick-empty">
@@ -4236,136 +4227,6 @@ function CreateOMRPageInner() {
 
                         {selectedQuestionId ? (
                             <div className="animate-fade-in">
-                                {/* Answer Setting */}
-                                <div style={{ marginBottom: '1rem' }}>
-                                    <label style={{ display: 'block', marginBottom: '0.3rem', fontSize: '0.85rem' }}>정답 설정</label>
-                                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                        {selectedQuestion?.answerType === "numeric" ? <NumericAnswer number={selectedQuestion.number} value={selectedQuestion.answer} onChange={setAnswer} /> : Array.from({ length: selectedQuestionChoiceCount }, (_, i) => i + 1).map(num => {
-                                            const currentQ = questions.find(q => q.id === selectedQuestionId);
-                                            const isSelected = currentQ?.answer === num;
-                                            return (
-                                                <button
-                                                    key={num}
-                                                    onClick={() => setAnswer(num)}
-                                                    style={{
-                                                        width: '30px', height: '30px',
-                                                        borderRadius: '50%',
-                                                        border: isSelected ? 'none' : '1px solid var(--border)',
-                                                        background: isSelected ? 'var(--primary)' : 'var(--surface)',
-                                                        color: isSelected ? 'white' : 'var(--foreground)',
-                                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                        fontSize: '0.85rem', fontWeight: 700,
-                                                        transition: 'all 0.2s',
-                                                        cursor: 'pointer',
-                                                        flexShrink: 0,
-                                                    }}
-                                                >
-                                                    {num}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-
-                                {/* Score Setting */}
-                                <div style={{ marginBottom: '1rem' }}>
-                                    <label style={{ display: 'block', marginBottom: '0.3rem', fontSize: '0.85rem' }}>배점 (점수)</label>
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
-                                        {[2, 3, 4, 5].map(pts => {
-                                            const currentQ = questions.find(q => q.id === selectedQuestionId);
-                                            const isSelected = currentQ?.score === pts;
-                                            return (
-                                                <button
-                                                    key={pts}
-                                                    onClick={() => setScore(pts)}
-                                                    style={{
-                                                        padding: '4px 10px',
-                                                        borderRadius: '12px',
-                                                        border: isSelected ? '1px solid var(--primary)' : '1px solid var(--border)',
-                                                        background: isSelected ? 'rgba(99, 102, 241, 0.1)' : 'var(--surface)',
-                                                        color: isSelected ? 'var(--primary)' : 'var(--muted)',
-                                                        fontSize: '0.8rem', fontWeight: 700,
-                                                        transition: 'all 0.2s',
-                                                        cursor: 'pointer',
-                                                        whiteSpace: 'nowrap',
-                                                        flexShrink: 0,
-                                                    }}
-                                                >
-                                                    {pts}점
-                                                </button>
-                                            );
-                                        })}
-                                        <input
-                                            type="number"
-                                            placeholder="직접"
-                                            value={questions.find(q => q.id === selectedQuestionId)?.score || ''}
-                                            onChange={(e) => {
-                                                const val = parseFloat(e.target.value);
-                                                if (!isNaN(val)) setScore(val);
-                                            }}
-                                            style={{ width: '60px', minWidth: '55px', padding: '4px 6px', fontSize: '0.8rem', border: '1px solid var(--border)', borderRadius: '12px', background: 'var(--surface)', color: 'var(--foreground)' }}
-                                            min="0"
-                                            step="0.5"
-                                        />
-                                    </div>
-                                </div>
-
-                                {/* Label Setting */}
-                                <div style={{ marginBottom: '1rem' }}>
-                                    <label style={{ display: 'block', marginBottom: '0.3rem', fontSize: '0.85rem' }}>라벨 (클릭하여 선택)</label>
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                                        {knownLabels.map(tag => {
-                                            const currentQ = questions.find(q => q.id === selectedQuestionId);
-                                            const isActive = currentQ?.label === tag;
-                                            return (
-                                                <button
-                                                    key={tag}
-                                                    onClick={() => toggleLabel(tag)}
-                                                    style={{
-                                                        fontSize: '0.8rem', padding: '4px 10px', borderRadius: '12px',
-                                                        border: isActive ? '1px solid var(--primary)' : '1px solid var(--border)',
-                                                        background: isActive ? 'rgba(99, 102, 241, 0.1)' : 'var(--surface)',
-                                                        color: isActive ? 'var(--primary)' : 'var(--muted)',
-                                                        cursor: 'pointer',
-                                                        transition: 'all 0.2s',
-                                                        whiteSpace: 'nowrap',
-                                                    }}
-                                                >
-                                                    {tag}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                    <div style={{ display: 'flex', gap: '0.3rem' }}>
-                                        <input
-                                            type="text"
-                                            placeholder="+ 직접 입력"
-                                            value={customLabel}
-                                            onChange={(e) => setCustomLabel(e.target.value)}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter' && customLabel.trim()) {
-                                                    toggleLabel(customLabel.trim());
-                                                    setCustomLabel("");
-                                                }
-                                            }}
-                                            className="input-field"
-                                            style={{ flex: 1, padding: '0.3rem 0.6rem', fontSize: '0.8rem', border: '1px solid var(--border)', borderRadius: '4px' }}
-                                        />
-                                        <button
-                                            className="btn btn-secondary"
-                                            style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
-                                            onClick={() => {
-                                                if (customLabel.trim()) {
-                                                    toggleLabel(customLabel.trim());
-                                                    setCustomLabel("");
-                                                }
-                                            }}
-                                        >
-                                            추가
-                                        </button>
-                                    </div>
-                                </div>
-
                                 {/* Student thought-process prompts */}
                                 <div style={{ marginBottom: '1rem', padding: '0.85rem', background: 'var(--background)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
                                     <button

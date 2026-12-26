@@ -120,6 +120,7 @@ interface StudentAnalyticsTabProps {
     rosterStudents?: RosterStudent[];
     rosterGroups?: RosterGroup[];
     currentPlan?: PlanKey;
+    isDemo?: boolean;
     canonicalAnalyticsSnapshots?: TeacherCanonicalAnalyticsSnapshotMap;
 }
 
@@ -181,6 +182,7 @@ export default function StudentAnalyticsTab({
     rosterStudents = [],
     rosterGroups = [],
     currentPlan = "free",
+    isDemo = false,
     canonicalAnalyticsSnapshots,
 }: StudentAnalyticsTabProps) {
     const requiresCanonicalSnapshot = canonicalAnalyticsSnapshots !== undefined;
@@ -814,6 +816,7 @@ export default function StudentAnalyticsTab({
                                         <PremiumActionLink
                                             enabled={retakeAssignmentsEnabled}
                                             href={item.retakeHref}
+                                            unavailableReason={isDemo ? "데모 · 읽기 전용" : undefined}
                                             className="btn btn-secondary"
                                             style={{ fontSize: '0.75rem', padding: '0.34rem 0.65rem' }}
                                             lockedTitle="Pro 이상에서 학생별 유형 재시험 링크를 만들 수 있습니다."
@@ -1109,6 +1112,7 @@ export default function StudentAnalyticsTab({
                                                 <PremiumActionLink
                                                     enabled={retakeAssignmentsEnabled}
                                                     href={detail.retakeHref}
+                                                    unavailableReason={isDemo ? "데모 · 읽기 전용" : undefined}
                                                     className="btn btn-secondary"
                                                     style={{ fontSize: '0.75rem', padding: '0.34rem 0.65rem', whiteSpace: 'nowrap' }}
                                                     lockedTitle="Pro 이상에서 학생별 추천 재시험을 만들 수 있습니다."

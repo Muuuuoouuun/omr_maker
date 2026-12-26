@@ -114,6 +114,12 @@ test("production showcase button preserves exact read-only mockup authority", as
     // Let the dynamically loaded dashboard settle before replacing its
     // navigation. WebKit can otherwise abort the overview chunk mid-load.
     await expect(page.getByRole("region", { name: "데모 계정 대시보드 개요" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('a[href="/create"]')).toHaveCount(0);
+    const guide = page.getByRole("link", { name: "출제 방법 보기" }).first();
+    await expect(guide).toHaveAttribute("href", "/intro#feature-create");
+    await page.getByRole("button", { name: "시험별 분석 보기", exact: true }).first().click();
+    await expect(page.getByText("취약 문항 보기", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('a[href^="/solve/mock"]')).toHaveCount(0);
     await page.goto("/create", { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(/\/teacher\/dashboard\?showcase=1$/, { timeout: 15_000 });
 });

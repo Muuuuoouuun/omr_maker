@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, PlusCircle, Activity, Users, BarChart3, Settings as SettingsIcon, CreditCard, FileText, LayoutDashboard, X, CornerDownLeft } from "lucide-react";
+import { readTeacherSession } from "@/lib/teacherSession";
+import { isMockupTeacherIdentity } from "@/lib/mockupAccount";
 import { readLocalExams } from "@/lib/omrPersistence";
 import { readRosterGroups, readRosterStudents } from "@/lib/rosterStorage";
 
@@ -103,14 +105,19 @@ export default function GlobalSearch() {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
     const [activeIdx, setActiveIdx] = useState(0);
-    const [dynamic, setDynamic] = useState<SearchItem[]>([]);
+    const [all, setAll] = useState<SearchItem[]>([]);
     const inputRef = useRef<HTMLInputElement | null>(null);
     const panelRef = useRef<HTMLDivElement | null>(null);
     // Element that held focus before the palette opened, so we can restore it on close.
     const triggerRef = useRef<HTMLElement | null>(null);
 
     const openSearch = useCallback(() => {
-        setDynamic(readDynamicItems());
+        // Demo sessions must never surface another workspace's local roster or exams.
+        setAll(isMockupTeacherIdentity(readTeacherSession())
+            ? STATIC_ITEMS.map(item => item.id === "p-create"
+                ? { ...item, title: "출제 방법 보기", subtitle: "문제지와 정답 입력 안내", href: "/intro#feature-create" }
+                : item)
+            : [...STATIC_ITEMS, ...readDynamicItems()]);
         setActiveIdx(0);
         setOpen(true);
     }, []);
@@ -147,7 +154,6 @@ export default function GlobalSearch() {
         }
     }, [open]);
 
-    const all = useMemo(() => [...STATIC_ITEMS, ...dynamic], [dynamic]);
     const filtered = useMemo(() => {
         const base = !query.trim()
             ? all

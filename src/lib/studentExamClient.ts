@@ -51,7 +51,7 @@ export interface SubmitClientResult {
 }
 
 export interface ListAttemptsClientResult {
-    status: "ok" | "unauthenticated" | "error";
+    status: "ok" | "unauthenticated" | "guest_needs_invite" | "error";
     attempts: StudentAttemptSummary[];
     exams?: StudentAssignmentPreview[];
     /** Exact authoritative clock used by the gateway to classify these rows. */
@@ -193,6 +193,9 @@ export async function listMyAssignmentsClient(deps: {
     try {
         const res = await deps.server();
         const receivedMonotonicMs = monotonicNow();
+        if (res.status === "guest_needs_invite") {
+            return { status: "guest_needs_invite", source: "server", attempts: [] };
+        }
         if (
             res.status === "ok"
             && res.attempts

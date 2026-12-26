@@ -115,7 +115,7 @@ export default function StudentDashboard() {
     const [guestMergePreview, setGuestMergePreview] = useState<GuestMergePreview | null>(null);
     const [refreshKey, setRefreshKey] = useState(0);
     const [logoutPending, setLogoutPending] = useState(false);
-    const [dataState, setDataState] = useState<CanonicalLoadState<StudentDashboardSnapshot>>({ state: "loading" });
+    const [dataState, setDataState] = useState<CanonicalLoadState<StudentDashboardSnapshot> | { state: "guest_needs_invite" }>({ state: "loading" });
     const [dataError, setDataError] = useState("");
     const [feedbackSyncError, setFeedbackSyncError] = useState("");
     const [accountConnectionPending, setAccountConnectionPending] = useState(false);
@@ -191,8 +191,13 @@ export default function StudentDashboard() {
                     .filter(attempt => attemptBelongsToSession(attempt, currentUser)),
             });
             if (cancelled) return;
-            if (myAttemptsResult.status === "unauthenticated") {
+            if (myAttemptsResult.status === "unauthenticated"
+                || (myAttemptsResult.status === "guest_needs_invite" && !currentUser.isGuest)) {
                 endRejectedSession(currentUser, localSessionExisted);
+                return;
+            }
+            if (myAttemptsResult.status === "guest_needs_invite") {
+                setDataState({ state: "guest_needs_invite" });
                 return;
             }
             if (myAttemptsResult.status !== "ok") {
@@ -692,6 +697,24 @@ export default function StudentDashboard() {
                             <p className="text-muted" style={{ lineHeight: 1.7 }}>
                                 배정된 시험과 제출 기록을 확인하고 있습니다.
                             </p>
+                        </div>
+                    </section>
+                )}
+
+                {dataState.state === "guest_needs_invite" && (
+                    <section
+                        className="bento-card mobile-section-stack"
+                        role="status"
+                        style={{ maxWidth: 660, margin: "3rem auto", padding: "2rem", gap: "1rem", alignItems: "flex-start" }}
+                    >
+                        <h1 style={{ fontSize: "1.5rem" }}>시험 초대 링크를 열어주세요</h1>
+                        <p className="text-muted" style={{ lineHeight: 1.7, wordBreak: "keep-all" }}>
+                            게스트는 선생님이 보낸 시험 링크나 QR 코드로 참여할 수 있습니다.
+                            배정된 시험과 제출 기록은 학생 ID와 시작 코드로 로그인하면 확인할 수 있습니다.
+                        </p>
+                        <div className="mobile-action-row" style={{ gap: "0.75rem" }}>
+                            <Link href="/?role=student" className="btn btn-primary">학생 로그인</Link>
+                            <Link href="/" className="btn btn-secondary">홈으로</Link>
                         </div>
                     </section>
                 )}

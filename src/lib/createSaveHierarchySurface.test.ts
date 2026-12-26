@@ -151,7 +151,6 @@ describe("create save and publish hierarchy", () => {
             "setSubQuestionBatchRange({ start: 1, end: routeDefaults.questions })",
             "setSubQuestionSpecific('')",
             "setSelectedQuestionId(null)",
-            'setCustomLabel("")',
             "setLabelBatch({",
             'setFastAnswer("")',
             "setActiveViewTab('problem')",
@@ -161,6 +160,7 @@ describe("create save and publish hierarchy", () => {
         ]) {
             expect(editEffect).toContain(reset);
         }
+        expect(source).toContain("<QuestionLabels key={editorDraftSlot}");
         expect(editEffect).toContain("start: 1");
         expect(editEffect).toContain("end: routeDefaults.questions");
         expect(editEffect).toContain('label: ""');

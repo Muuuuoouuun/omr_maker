@@ -6942,8 +6942,7 @@ body:has(.create-workspace.is-resizing) {
 }
 
 .create-question-answer-buttons,
-.create-question-score-buttons,
-.create-question-label-buttons {
+.create-question-score-buttons {
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
@@ -6952,8 +6951,7 @@ body:has(.create-workspace.is-resizing) {
 }
 
 .create-question-answer-buttons button,
-.create-question-score-buttons button,
-.create-question-label-buttons button {
+.create-question-score-buttons button {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--muted);
@@ -6978,28 +6976,15 @@ body:has(.create-workspace.is-resizing) {
   font-size: 0.72rem;
 }
 
-.create-question-label-buttons button {
-  max-width: 96px;
-  min-height: 44px;
-  padding: 0 0.46rem;
-  border-radius: 8px;
-  font-size: 0.7rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .create-question-answer-buttons button:hover,
-.create-question-score-buttons button:hover,
-.create-question-label-buttons button:hover {
+.create-question-score-buttons button:hover {
   border-color: rgba(99, 102, 241, 0.36);
   color: var(--primary);
   transform: translateY(-1px);
 }
 
 .create-question-answer-buttons button.is-active,
-.create-question-score-buttons button.is-active,
-.create-question-label-buttons button.is-active {
+.create-question-score-buttons button.is-active {
   border-color: var(--primary);
   background: var(--primary);
   color: white;
@@ -7609,12 +7594,12 @@ body:has(.create-workspace.is-resizing) {
    instead of independently wrapping at different breakpoints. */
 .create-preview-main {
   --create-preview-scale: 1;
-  --create-preview-content-width: 100%;
 }
 
 @media (min-width: 1280px) {
   .create-preview-main:not(.is-collapsed) .create-preview-scaled-surface {
-    width: var(--create-preview-content-width);
+    /* CSS zoom already resolves percentage widths against the unscaled container. */
+    width: 100%;
     max-width: none;
     zoom: var(--create-preview-scale);
   }
@@ -8124,8 +8109,7 @@ body:has(.create-workspace.is-resizing) {
 
   .create-label-candidate-hide,
   .create-question-answer-buttons button,
-  .create-question-score-buttons button,
-  .create-question-label-buttons button {
+  .create-question-score-buttons button {
     min-width: 44px !important;
     min-height: 44px !important;
   }
@@ -8564,13 +8548,6 @@ body:has(.create-workspace.is-resizing) {
   color: #c7d2fe;
 }
 
-[data-theme="dark"] .q-card.editor-card .q-bubble.marked {
-  background: rgba(239, 68, 68, 0.18);
-  border-color: #f87171;
-  color: #fecaca;
-  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.2);
-}
-
 .q-handwriting-chip {
   height: 22px;
   min-width: 30px;
@@ -8591,17 +8568,16 @@ body:has(.create-workspace.is-resizing) {
   flex: 0 0 auto;
 }
 
-/* Editor variant - answer marking uses red outline style (teacher key indicator) */
 .q-card.editor-card .q-bubble.marked {
-  background: rgba(239, 68, 68, 0.1);
-  border-color: var(--error);
-  color: var(--text-error);
-  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+  box-shadow: none;
 }
 
-.q-card.editor-card.answered {
-  background: linear-gradient(135deg, rgba(239, 68, 68, 0.04), rgba(236, 72, 153, 0.04));
-  border-color: rgba(239, 68, 68, 0.18);
+.q-card.editor-card.answered:not(.selected) {
+  background: var(--surface);
+  border-color: var(--border);
 }
 
 /* Meta chips for editor mode: flow at the end of the number/bubbles row

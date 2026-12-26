@@ -82,6 +82,15 @@ describe("student assignment capacity action boundary", () => {
         vi.unstubAllEnvs();
     });
 
+    it("requires an invitation for a signed guest without an organization before reading any rows", async () => {
+        mocks.cookie = createSignedStudentSessionCookie({
+            kind: "guest", guestId: "sample-guest", name: "게스트", identityType: "guest",
+        }) || "";
+        await expect(listMyAssignments()).resolves.toEqual({ status: "guest_needs_invite" });
+        expect(mocks.fetchStudentAttemptSummaryRowsByOwner).not.toHaveBeenCalled();
+        expect(mocks.listStudentAssignmentsRpc).not.toHaveBeenCalled();
+    });
+
     it("preserves the stable initial-capacity error code", async () => {
         mocks.fetchStudentAttemptSummaryRowsByOwner.mockRejectedValue(new Error("initial_capacity_exceeded"));
 

@@ -423,7 +423,7 @@ export async function submitAttempt(input: SubmitAttemptInput, pin?: string): Pr
 }
 
 export async function listMyAssignments(): Promise<{
-    status: Status;
+    status: Status | "guest_needs_invite";
     attempts?: StudentAttemptSummary[];
     exams?: StudentAssignmentPreview[];
     serverNow?: string;
@@ -431,6 +431,11 @@ export async function listMyAssignments(): Promise<{
 }> {
     const ctx = await resolveCtx();
     if (!isCtx(ctx)) return ctx;
+    // A newly issued public guest has no organization. Only an exam invitation
+    // can provide that scope. Never infer it from a browser cache or group code.
+    if (ctx.identity.kind === "guest" && !ctx.identity.organizationId) {
+        return { status: "guest_needs_invite" };
+    }
     try {
         const attempts = await ownAttemptSummaries(ctx.admin, ctx.identity);
         const assignmentList = await listStudentAssignmentsWithGateway(ctx.admin, ctx.identity);

@@ -4,7 +4,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import GlobalSearch from "./GlobalSearch";
 
-const mocks = vi.hoisted(() => ({ push: vi.fn(), exams: vi.fn(), groups: vi.fn(), students: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), push: vi.fn(), exams: vi.fn(), groups: vi.fn(), students: vi.fn() }));
+vi.mock("@/lib/teacherSession", () => ({ readTeacherSession: mocks.session }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/lib/omrPersistence", () => ({ readLocalExams: mocks.exams }));
 vi.mock("@/lib/rosterStorage", () => ({ readRosterGroups: mocks.groups, readRosterStudents: mocks.students }));
@@ -25,6 +26,15 @@ describe("global search interactions", () => {
         mocks.students.mockReturnValue([]);
     });
     afterEach(cleanup);
+
+    it("shows the creation guide instead of teacher data or an inaccessible editor in the demo", () => {
+        mocks.session.mockReturnValueOnce({ teacherId: "omr-showcase" });
+        render(<GlobalSearch />);
+        openSearch();
+        for (const read of [mocks.exams, mocks.groups, mocks.students]) expect(read).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("option", { name: /출제 방법 보기/ }));
+        expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/intro#feature-create");
+    });
 
     it("reads the latest local items when opened and restores trigger focus on close", () => {
         render(<><button onClick={() => window.dispatchEvent(new Event("omr:open-search"))}>검색 열기</button><GlobalSearch /></>);

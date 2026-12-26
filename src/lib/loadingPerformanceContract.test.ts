@@ -42,7 +42,7 @@ function sourceFiles(): string[] {
             const full = path.join(dir, entry.name);
             if (entry.isDirectory()) walk(full);
             else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
-                out.push(path.relative(rootDir, full));
+                out.push(path.relative(rootDir, full).split(path.sep).join("/"));
             }
         }
     };
@@ -91,7 +91,8 @@ describe("loading performance contract", () => {
     describe("recharts is only reachable behind a lazy boundary", () => {
         // Derived, not hard-coded: a new chart component joins this list by itself
         // and has to satisfy the same rule.
-        const chartModules = sourceFiles().filter(file => /from\s+["']recharts["']/.test(read(file)));
+        const sources = sourceFiles().map(file => ({ file, text: read(file) }));
+        const chartModules = sources.filter(({ text }) => /from\s+["']recharts["']/.test(text)).map(({ file }) => file);
 
         it("finds the recharts consumers", () => {
             expect(chartModules.length).toBeGreaterThan(0);
@@ -103,16 +104,16 @@ describe("loading performance contract", () => {
             // importer's chunk, which is exactly how MockupOverview defeated three
             // existing dynamic() calls at once.
             const staticImport = new RegExp(`import\\s+[^;]*?\\sfrom\\s+["']${alias}["']`);
-            const offenders = sourceFiles()
-                .filter(file => file !== chartFile)
-                .filter(file => staticImport.test(read(file)));
+            const offenders = sources
+                .filter(({ file, text }) => file !== chartFile && staticImport.test(text))
+                .map(({ file }) => file);
             expect(offenders).toEqual([]);
         });
 
         it.each(chartModules)("%s is loaded through dynamic()", chartFile => {
             const alias = aliasFor(chartFile);
             const lazyImport = new RegExp(`dynamic\\(\\s*\\(\\)\\s*=>\\s*import\\(["']${alias}["']\\)`);
-            const loaders = sourceFiles().filter(file => lazyImport.test(read(file)));
+            const loaders = sources.filter(({ text }) => lazyImport.test(text));
             expect(loaders.length).toBeGreaterThan(0);
         });
     });

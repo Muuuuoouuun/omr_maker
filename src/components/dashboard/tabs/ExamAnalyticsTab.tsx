@@ -112,6 +112,7 @@ interface ExamAnalyticsTabProps {
     currentPlan?: PlanKey;
     sampleStatus?: ExamAnalyticsSampleStatus;
     /** Present for real remote data; absent only for bounded local/demo analysis. */
+    isDemo?: boolean;
     canonicalAnalyticsSnapshots?: TeacherCanonicalAnalyticsSnapshotMap;
 }
 
@@ -385,6 +386,7 @@ export default function ExamAnalyticsTab({
     initialExamId,
     currentPlan = "free",
     sampleStatus = "ready",
+    isDemo = false,
     canonicalAnalyticsSnapshots,
 }: ExamAnalyticsTabProps) {
     const [selectedExamId, setSelectedExamId] = useState<string>(initialExamId || (exams.length > 0 ? exams[0].id : ""));
@@ -528,7 +530,7 @@ export default function ExamAnalyticsTab({
         mode: "wrong" | "similar" | "custom",
         metadata: { labels?: string[]; concepts?: string[] } = {},
     ): string | null => {
-        if (!selectedExam || questionIds.length === 0) return null;
+        if (isDemo || !selectedExam || questionIds.length === 0) return null;
         const cohortKeys = requiresCanonicalSnapshot
             ? mode === "wrong" && canonicalSnapshot
                 ? exactTeacherCanonicalWrongRetakeCohorts(canonicalSnapshot, sourceAttemptId, questionIds)
@@ -540,6 +542,10 @@ export default function ExamAnalyticsTab({
             ...(cohortKeys ? { cohortKeys } : {}),
         });
     };
+    const retakeLinkProps = (href: string | null) => ({
+        href: href || "#",
+        unavailableReason: href ? undefined : isDemo ? "데모 · 읽기 전용" : "제출 정의 변경 · 재시험 불가",
+    });
     const analyticsIndex = useMemo(() => (
         !requiresCanonicalSnapshot && selectedExam
             ? buildCanonicalAttemptAnalyticsIndex(selectedExam, baseExamAttempts)
@@ -2398,11 +2404,10 @@ export default function ExamAnalyticsTab({
                                             </div>
                                             <PremiumActionLink
                                                 enabled={retakeAssignmentsEnabled}
-                                                href={buildAnalyticsRetakeHref(group.sourceAttemptId, retakeIds, group.retakeMode, {
+                                                {...retakeLinkProps(buildAnalyticsRetakeHref(group.sourceAttemptId, retakeIds, group.retakeMode, {
                                                     labels: group.retakeLabels,
                                                     concepts: group.retakeConcepts,
-                                                }) || "#"}
-                                                unavailableReason={!buildAnalyticsRetakeHref(group.sourceAttemptId, retakeIds, group.retakeMode) ? "제출 정의 변경 · 재시험 불가" : undefined}
+                                                }))}
                                                 className="btn btn-secondary"
                                                 style={{ fontSize: '0.76rem', padding: '0.38rem 0.7rem', justifySelf: 'start' }}
                                                 lockedTitle="Pro 이상에서 분석 컷 기준 재시험을 만들 수 있습니다."
@@ -2632,11 +2637,10 @@ export default function ExamAnalyticsTab({
                                                         {topRecommendation && retakeIds.length > 0 ? (
                                                             <PremiumActionLink
                                                                 enabled={retakeAssignmentsEnabled}
-                                                                href={buildAnalyticsRetakeHref(topRecommendation.sourceAttemptId, retakeIds, topRecommendation.retakeMode, {
+                                                                {...retakeLinkProps(buildAnalyticsRetakeHref(topRecommendation.sourceAttemptId, retakeIds, topRecommendation.retakeMode, {
                                                                     labels: topRecommendation.retakeLabels,
                                                                     concepts: topRecommendation.retakeConcepts,
-                                                                }) || "#"}
-                                                                unavailableReason={!buildAnalyticsRetakeHref(topRecommendation.sourceAttemptId, retakeIds, topRecommendation.retakeMode) ? "제출 정의 변경 · 재시험 불가" : undefined}
+                                                                }))}
                                                                 className="btn btn-secondary"
                                                                 style={{ fontSize: '0.74rem', padding: '0.34rem 0.65rem', whiteSpace: 'nowrap' }}
                                                                 lockedTitle="Pro 이상에서 반별 재시험 세트를 만들 수 있습니다."
@@ -2705,11 +2709,10 @@ export default function ExamAnalyticsTab({
                                                     </div>
                                                     <PremiumActionLink
                                                         enabled={retakeAssignmentsEnabled}
-                                                        href={buildAnalyticsRetakeHref(group.sourceAttemptId, retakeIds, group.retakeMode, {
+                                                        {...retakeLinkProps(buildAnalyticsRetakeHref(group.sourceAttemptId, retakeIds, group.retakeMode, {
                                                             labels: group.retakeLabels,
                                                             concepts: group.retakeConcepts,
-                                                        }) || "#"}
-                                                        unavailableReason={!buildAnalyticsRetakeHref(group.sourceAttemptId, retakeIds, group.retakeMode) ? "제출 정의 변경 · 재시험 불가" : undefined}
+                                                        }))}
                                                         className="btn btn-secondary exam-type-recommendation-action"
                                                         style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem', whiteSpace: 'nowrap' }}
                                                         lockedTitle="Pro 이상에서 유형 재추천 링크를 만들 수 있습니다."
@@ -2761,11 +2764,10 @@ export default function ExamAnalyticsTab({
                                                     </div>
                                                     <PremiumActionLink
                                                         enabled={retakeAssignmentsEnabled}
-                                                        href={buildAnalyticsRetakeHref(row.topGroup.sourceAttemptId, retakeIds, row.topGroup.retakeMode, {
+                                                        {...retakeLinkProps(buildAnalyticsRetakeHref(row.topGroup.sourceAttemptId, retakeIds, row.topGroup.retakeMode, {
                                                             labels: row.topGroup.retakeLabels,
                                                             concepts: row.topGroup.retakeConcepts,
-                                                        }) || "#"}
-                                                        unavailableReason={!buildAnalyticsRetakeHref(row.topGroup.sourceAttemptId, retakeIds, row.topGroup.retakeMode) ? "제출 정의 변경 · 재시험 불가" : undefined}
+                                                        }))}
                                                         className="btn btn-secondary"
                                                         style={{ fontSize: '0.74rem', padding: '0.32rem 0.6rem' }}
                                                         lockedTitle="Pro 이상에서 반 보강 재시험 세트를 만들 수 있습니다."
@@ -2827,11 +2829,10 @@ export default function ExamAnalyticsTab({
                                                 </div>
                                                 <PremiumActionLink
                                                     enabled={retakeAssignmentsEnabled}
-                                                    href={buildAnalyticsRetakeHref(`exam:${selectedExamId}`, group.questionIds, "similar", {
+                                                    {...retakeLinkProps(buildAnalyticsRetakeHref(`exam:${selectedExamId}`, group.questionIds, "similar", {
                                                         labels: group.labels,
                                                         concepts: group.concepts,
-                                                    }) || "#"}
-                                                    unavailableReason={!buildAnalyticsRetakeHref(`exam:${selectedExamId}`, group.questionIds, "similar") ? "제출 정의 변경 · 재시험 불가" : undefined}
+                                                    }))}
                                                     className="btn btn-secondary"
                                                     style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem', whiteSpace: 'nowrap' }}
                                                     lockedTitle="Pro 이상에서 유사 유형 세트 재시험을 만들 수 있습니다."
@@ -3575,8 +3576,7 @@ export default function ExamAnalyticsTab({
                                                     ) : retakeIds.length > 0 ? (
                                                         <PremiumActionLink
                                                             enabled={retakeAssignmentsEnabled}
-                                                            href={buildAnalyticsRetakeHref(student.attempt.id, retakeIds, "wrong") || "#"}
-                                                            unavailableReason={!buildAnalyticsRetakeHref(student.attempt.id, retakeIds, "wrong") ? "제출 정의 변경 · 재시험 불가" : undefined}
+                                                            {...retakeLinkProps(buildAnalyticsRetakeHref(student.attempt.id, retakeIds, "wrong"))}
                                                             className="btn btn-secondary"
                                                             style={{ padding: '0.35rem 0.7rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
                                                             lockedTitle="Pro 이상에서 학생별 오답 재시험을 만들 수 있습니다."

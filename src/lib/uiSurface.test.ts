@@ -335,7 +335,7 @@ describe("service UI surface", () => {
         expect(createPage).toContain("workspaceWidth - pdfWidth - previewWidth");
         expect(css).toContain("@container (max-width: 540px)");
         expect(css).toContain("zoom: var(--create-preview-scale)");
-        expect(css).toContain("--create-preview-content-width");
+        expect(createPage).not.toContain("--create-preview-content-width");
         expect(css).toContain("container-name: create-settings");
         expect(css).toContain("@container create-settings (max-width: 360px)");
         expect(css).toContain("grid-template-columns: repeat(3, minmax(44px, 1fr))");

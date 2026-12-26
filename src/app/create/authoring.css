@@ -1,0 +1,184 @@
+/* The editor keeps the paper, key and live sheet in the same workspace. */
+.authoring-tools {
+  --tint: color-mix(in srgb, var(--primary) 8%, var(--surface));
+  margin-bottom: 1rem;
+}
+.authoring-tools .create-section-label {
+  padding-top: .85rem;
+  margin: .85rem 0 .55rem;
+}
+.authoring-tools .create-section-label .hint {
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+.authoring-tools > label {
+  display: block;
+  font-size: .83rem;
+  margin-bottom: .35rem;
+  font-weight: 700;
+}
+.authoring-tools .resume-key {
+  font-size: .73rem;
+  color: var(--primary);
+  background: transparent;
+  font-weight: 700;
+  border: none;
+  cursor: pointer;
+}
+.authoring-tools #create-exam-title {
+  margin-bottom: .75rem;
+  font-weight: 700;
+}
+.authoring-tools #create-fast-answers {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--primary);
+}
+.authoring-tools #create-fast-answers[aria-invalid="true"] {
+  outline: 2px solid var(--error);
+}
+.question-labels button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: .8rem;
+  font-weight: 650;
+  border-radius: .5rem;
+  min-height: 36px;
+  cursor: pointer;
+}
+.question-labels button:disabled { opacity: .4; cursor: default; }
+.question-labels button:enabled:hover, .question-labels button[aria-pressed="true"] {
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  color: var(--primary);
+}
+.question-labels .batch-jump {
+  color: var(--primary);
+  padding: 0 .55rem;
+  min-height: 32px;
+  font-size: .75rem;
+}
+.label-range {
+  display: grid;
+  justify-items: start;
+  gap: .4rem;
+  margin-bottom: .5rem;
+}
+.label-range > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 3rem auto 3rem minmax(0, 1fr) 3rem;
+  gap: .22rem;
+  width: 100%;
+  font-size: .82rem;
+}
+.label-range input {
+  font: inherit;
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  background: var(--surface);
+  border-radius: .45rem;
+  min-width: 0;
+  padding: .25rem;
+  min-height: 38px;
+}
+.label-range button[type=submit]:enabled {
+  background: var(--primary);
+  color: white;
+}
+.label-layout, .label-line, .label-sheet > div {
+  display: grid;
+  align-items: center;
+  gap: .35rem;
+  min-width: 0;
+}
+.label-layout {
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: .6rem;
+}
+.label-line {
+  grid-template-columns: 44px auto minmax(0, 1fr) 44px;
+  font-size: .85rem;
+}
+.question-labels .input-field {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  font-size: .88rem;
+  padding: .35rem .45rem;
+  border-radius: .45rem;
+  color: var(--foreground);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.question-labels .input-field:focus, .authoring-tools .input-field:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.label-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .32rem;
+  margin-top: .5rem;
+}
+.label-suggestions button {
+  display: block;
+  max-width: 100%;
+  min-height: 30px;
+  padding: .2rem .55rem;
+  font-size: .76rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.label-sheet {
+  max-height: min(32vh, 19rem);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+}
+.label-sheet > div {
+  grid-template-columns: 2.2rem 3.25rem minmax(0, 1fr);
+  padding: .3rem .4rem;
+  font-size: .8rem;
+  text-align: center;
+  font-weight: 650;
+}
+.label-sheet > div + div { border-top: 1px solid var(--border); }
+.label-sheet > .active { background: var(--tint); color: var(--primary); }
+.question-labels p {
+  font-size: .75rem;
+  margin: .5rem 0 0;
+  color: var(--muted);
+}
+@media (min-width: 1280px) {
+  .create-settings-sidebar .create-settings-sticky-summary {
+    display: flex;
+    align-items: center;
+    margin-bottom: .9rem;
+    padding: .65rem 1.25rem;
+    box-shadow: none;
+  }
+  .create-settings-sidebar .create-settings-sticky-summary > div:first-child { display: block; }
+  .create-settings-sidebar .create-settings-toolbar { width: auto; }
+  .create-settings-sidebar .authoring-tools .create-compact-control-row {
+    gap: .36rem;
+    margin-bottom: .65rem !important;
+  }
+  .create-settings-sidebar .authoring-tools .choice-row { grid-template-columns: 4.1rem 1fr; align-items: center; }
+  .authoring-tools .create-count-buttons .btn,
+  .authoring-tools .create-choice-buttons .btn { border-radius: .5rem; box-shadow: none; min-height: 34px; }
+  .create-preview-main .omr-cardview-header { padding: .8rem 1rem; }
+  .create-preview-main .omr-cardview-grid { gap: .32rem; }
+  .create-preview-main .editor-card { padding-block: .25rem; border-radius: .6rem; }
+}
+@media (max-width: 1279px) {
+  .question-labels button, .question-labels .input-field { min-height: 44px; }
+  .question-labels .input-field { font-size: 16px; }
+}

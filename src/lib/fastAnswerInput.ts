@@ -33,11 +33,23 @@ export function parseFastAnswerInput(value: string, questions: Question[]): Fast
     return { ok: true, answers };
 }
 
+/** Preserve separators and blank markers while editing a covered question on the OMR. */
+export function editFastAnswer(value: string, index: number, answer: number | undefined, hasNumeric: boolean): string {
+    let position = 0;
+    const slot = hasNumeric ? /[^\s,;]+/g : /[^\s,;]/g;
+    return value.replace(slot, token => position++ === index ? String(answer || FAST_ANSWER_BLANK) : token);
+}
+
 /** Clear only the tail previously covered by a valid quick-entry value. */
 export function applyFastAnswers(questions: Question[], answers: Array<number | undefined>, previousAppliedLength: number): Question[] {
-    return questions.map((question, index) => {
-        if (index < answers.length) return { ...question, answer: answers[index] };
-        if (index < previousAppliedLength && question.answer !== undefined) return { ...question, answer: undefined };
-        return question;
-    });
+    let next = questions;
+    const limit = Math.min(questions.length, Math.max(previousAppliedLength, answers.length));
+    for (let index = 0; index < limit; index++) {
+        const question = questions[index];
+        const answer = answers[index];
+        if (question.answer === answer) continue;
+        if (next === questions) next = questions.slice();
+        next[index] = { ...question, answer };
+    }
+    return next;
 }

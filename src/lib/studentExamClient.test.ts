@@ -153,6 +153,14 @@ describe("submitAttemptClient", () => {
 });
 
 describe("listMyAssignmentsClient", () => {
+    it("never substitutes local exams for an unscoped guest", async () => {
+        const localFallback = vi.fn();
+        const result = await listMyAssignmentsClient({
+            server: async () => ({ status: "guest_needs_invite" }), localFallback,
+        });
+        expect(result).toEqual({ status: "guest_needs_invite", source: "server", attempts: [] });
+        expect(localFallback).not.toHaveBeenCalled();
+    });
     it("uses the server list when available", async () => {
         const serverNow = "2026-08-09T12:34:56.789Z";
         const res = await listMyAssignmentsClient({

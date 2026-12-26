@@ -83,6 +83,81 @@ afterEach(() => {
 });
 
 describe("editor departure draft recovery", () => {
+    it("keeps manual edits and zero scores through continued typing, undo and redo", () => {
+        render(<CreateOMRPage />);
+        fireEvent.change(fastAnswers(), { target: { value: "12345" } });
+        fireEvent.click(screen.getByRole("button", { name: "문제 1번 편집" }));
+        fireEvent.click(document.querySelectorAll(".create-question-answer-buttons button")[3]);
+        expect(fastAnswers()).toHaveValue("42345");
+        fireEvent.click(screen.getByLabelText("되돌리기 (Ctrl+Z)"));
+        expect(fastAnswers()).toHaveValue("12345");
+        fireEvent.click(screen.getByLabelText("다시 실행 (Ctrl+Shift+Z)"));
+        expect(fastAnswers()).toHaveValue("42345");
+        fireEvent.change(fastAnswers(), { target: { value: "423451" } });
+        fireEvent.change(screen.getByLabelText("선택 문항 직접 배점"), { target: { value: "0" } });
+        expect(screen.getByLabelText("선택 문항 직접 배점")).toHaveValue(0);
+        act(() => vi.advanceTimersByTime(30_000));
+        expect(storedDraft().questions[0]).toMatchObject({ answer: 4, score: 0 });
+        expect(storedDraft().questions[5].answer).toBe(1);
+    });
+
+    it("keeps labels and answers across keyboard entry, IME composition and sheet edits", () => {
+        render(<CreateOMRPage />);
+        fireEvent.change(fastAnswers(), { target: { value: "12345" } });
+        fireEvent.keyDown(fastAnswers(), { key: "Enter" });
+        const first = screen.getByLabelText("1번 문항 라벨");
+        expect(first).toHaveFocus();
+        fireEvent.change(first, { target: { value: "현대시" } });
+        fireEvent.keyDown(first, { key: "Enter", isComposing: true });
+        expect(first).toHaveAccessibleName("1번 문항 라벨");
+        fireEvent.keyDown(first, { key: "Enter" });
+        const second = screen.getByLabelText("2번 문항 라벨");
+        expect(second).toHaveFocus();
+        fireEvent.change(second, { target: { value: "문법" } });
+        fireEvent.click(screen.getByRole("button", { name: "문항 시트" }));
+        expect(screen.getByLabelText("1번 문항 라벨")).toHaveValue("현대시");
+        expect(screen.getByLabelText("2번 문항 라벨")).toHaveValue("문법");
+        fireEvent.change(screen.getByLabelText("1번 시트 정답"), { target: { value: "4" } });
+        expect(fastAnswers()).toHaveValue("42345");
+        fireEvent.keyDown(screen.getByLabelText("2번 문항 라벨"), { key: "Enter", shiftKey: true });
+        expect(screen.getByLabelText("1번 문항 라벨")).toHaveFocus();
+        fireEvent.click(screen.getByRole("button", { name: "연속 입력" }));
+        expect(screen.getByLabelText("1번 문항 라벨")).toHaveValue("현대시");
+        act(() => vi.advanceTimersByTime(30_000));
+        expect(storedDraft().questions[0]).toMatchObject({ answer: 4, label: "현대시" });
+    });
+
+    it("advances by the applied interval and keeps advanced batch settings separate", () => {
+        render(<CreateOMRPage />);
+        fireEvent.change(screen.getByPlaceholderText("단원"), { target: { value: "단원 예시" } });
+        fireEvent.click(screen.getByRole("button", { name: "범위로 적용" }));
+        fireEvent.change(screen.getByLabelText("라벨 끝 번호"), { target: { value: "3" } });
+        fireEvent.change(screen.getByLabelText("범위 라벨"), { target: { value: "독해" } });
+        fireEvent.submit(screen.getByRole("form", { name: "빠른 라벨 범위" }));
+        expect(screen.getByLabelText("라벨 시작 번호")).toHaveValue(4);
+        expect(screen.getByLabelText("라벨 끝 번호")).toHaveValue(6);
+        act(() => vi.advanceTimersByTime(30_000));
+        const rows = storedDraft().questions;
+        expect(rows.slice(0, 4).map((q: { label?: string }) => q.label)).toEqual(["독해", "독해", "독해", undefined]);
+        expect(rows[0].tags?.unit).toBeUndefined();
+    });
+
+    it("fills only missing fields, including on questions that already have a concept", () => {
+        render(<CreateOMRPage />);
+        const input = (placeholder: string, value: string) =>
+            fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
+        input("단원", "함수");
+        input("세부 개념", "그래프");
+        fireEvent.click(screen.getByRole("button", { name: "범위 적용" }));
+        input("단원", "다른 단원");
+        input("세부 개념", "다른 개념");
+        input("유형/라벨 예: 독해, 어법, 빈칸", "이차함수");
+        fireEvent.click(screen.getByRole("button", { name: "빈 라벨 채우기" }));
+        act(() => vi.advanceTimersByTime(30_000));
+        expect(storedDraft().questions[0]).toMatchObject({
+            label: "이차함수", tags: { unit: "함수", concept: "그래프" },
+        });
+    });
     it("restores the latest title and accepted answers after Home then Back inside the 30-second autosave gap", () => {
         const view = render(<CreateOMRPage />);
         fireEvent.change(fastAnswers(), { target: { value: "12345" } });
